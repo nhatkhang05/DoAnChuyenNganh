@@ -1,11 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
+import BieuTuong, { type TenBieuTuong } from '../components/BieuTuong'
+import { TruongNhap, lopONhap, HopThongBao } from '../components/bieu-mau'
+import KhuVucOtp from '../components/KhuVucOtp'
+import { Nut } from '../components/thanh-phan-chung'
+import { OTP_CONFIG } from '../config'
+import { DEMO_TOOLS } from '../env'
+import { trangChuTheoVaiTro } from '../lib/vai-tro'
 import { useClinic } from '../store/useClinic'
-import { homeOf } from '../utils'
-import Icon, { type IconName } from '../components/Icon'
-import { Btn } from '../components/ui'
+import type { Role } from '../types'
 
-const tinhNang: { icon: IconName; title: string; sub: string }[] = [
+const tinhNang: { icon: TenBieuTuong; title: string; sub: string }[] = [
   { icon: 'cal', title: 'Đặt lịch online', sub: 'Thấy ngay giờ còn trống của bác sĩ' },
   { icon: 'list', title: 'Số thứ tự rõ ràng', sub: 'Đến nơi là được cấp số, đỡ phải xếp hàng' },
   { icon: 'receipt', title: 'Đơn thuốc và thanh toán gọn', sub: 'Xem lại đơn thuốc và lịch tái khám của mình' },
@@ -13,31 +18,36 @@ const tinhNang: { icon: IconName; title: string; sub: string }[] = [
 
 type CheDo = 'login' | 'register' | 'forgot'
 
-export default function DangNhap() {
-  const { login, registerPatient, resetPasswordByEmail, user } = useClinic()
-  const [cheDo, setCheDo] = useState<CheDo>('login')
+const cardClass = 'shadow-card flex flex-col gap-4 rounded-[22px] bg-white p-[32px]'
+const backButtonClass = 'min-h-[44px] w-full cursor-pointer rounded-xl border border-[#cfe2df] bg-white text-[14px] font-bold text-ink hover:bg-soft'
 
-  const [tenDangNhap, setTenDangNhap] = useState('')
-  const [matKhau, setMatKhau] = useState('')
+export default function DangNhap() {
+  const { nguoiDung: user, db, dangNhap, dangKy, xacNhanOtpDangKy, datLaiMatKhau } = useClinic()
+  const [cheDo, setCheDo] = useState<CheDo>('login')
   const [loi, setLoi] = useState('')
   const [thongBao, setThongBao] = useState('')
 
-  // Đăng ký (Có Gmail)
-  const [dkHoTen, setDkHoTen] = useState('Nguyễn Văn An')
-  const [dkSdt, setDkSdt] = useState('0901 234 567')
-  const [dkEmail, setDkEmail] = useState('nguyenvanan@gmail.com')
-  const [dkTenDN, setDkTenDN] = useState('benhnhan.an')
+
+  const [tenDangNhap, setTenDangNhap] = useState('')
+  const [matKhau, setMatKhau] = useState('')
+
+
+  const [dkHoTen, setDkHoTen] = useState('')
+  const [dkSdt, setDkSdt] = useState('')
+  const [dkEmail, setDkEmail] = useState('')
+  const [dkOtp, setDkOtp] = useState('')
+  const [dkDaXacThuc, setDkDaXacThuc] = useState(false)
+  const [dkTenDN, setDkTenDN] = useState('')
   const [dkMatKhau, setDkMatKhau] = useState('')
   const [dkXacNhan, setDkXacNhan] = useState('')
 
-  // Quên mật khẩu qua Gmail OTP
-  const [qmkEmail, setQmkEmail] = useState('nguyenvanan@gmail.com')
-  const [daGuiOtp, setDaGuiOtp] = useState(true)
-  const [maOtp, setMaOtp] = useState(['4', '8', '2', '9', '1', '0'])
+
+  const [qmkEmail, setQmkEmail] = useState('')
+  const [qmkOtp, setQmkOtp] = useState('')
   const [mkMoi, setMkMoi] = useState('')
   const [mkXacNhan, setMkXacNhan] = useState('')
 
-  if (user) return <Navigate to={homeOf(user.role)} replace />
+  if (user) return <Navigate to={trangChuTheoVaiTro(user.role)} replace />
 
   const chuyenCheDo = (next: CheDo) => {
     setLoi('')
@@ -47,49 +57,44 @@ export default function DangNhap() {
 
   const xuLyDangNhap = (e: FormEvent) => {
     e.preventDefault()
-    const err = login(tenDangNhap, matKhau)
+    setLoi(dangNhap(tenDangNhap, matKhau) ?? '')
+  }
+
+  const xacThucGmail = () => {
+    const err = xacNhanOtpDangKy(dkEmail, dkOtp)
     setLoi(err ?? '')
+    if (!err) setDkDaXacThuc(true)
   }
 
   const xuLyDangKy = (e: FormEvent) => {
     e.preventDefault()
-    if (dkMatKhau !== dkXacNhan) {
-      setLoi('Mật khẩu xác nhận không khớp.')
-      return
-    }
-    const err = registerPatient({
-      name: dkHoTen,
-      phone: dkSdt,
-      email: dkEmail,
-      username: dkTenDN,
-      password: dkMatKhau || '123456',
-    })
-    if (err) setLoi(err)
+    const err = dangKy({ name: dkHoTen, phone: dkSdt, email: dkEmail, username: dkTenDN, password: dkMatKhau, confirm: dkXacNhan })
+    setLoi(err ?? '') // thành công thì user có giá trị và tự chuyển sang trang bệnh nhân
   }
 
   const xuLyDoiMatKhau = (e: FormEvent) => {
     e.preventDefault()
-    if (maOtp.some((d) => !d.trim())) {
-      setLoi('Vui lòng nhập đủ 6 chữ số OTP trong Gmail.')
-      return
-    }
-    if (!mkMoi || mkMoi !== mkXacNhan) {
-      setLoi('Mật khẩu mới và xác nhận mật khẩu chưa khớp.')
-      return
-    }
-    const err = resetPasswordByEmail(qmkEmail, mkMoi)
+    const err = datLaiMatKhau(qmkEmail, qmkOtp, mkMoi, mkXacNhan)
     if (err) {
       setLoi(err)
       return
     }
+    setTenDangNhap('')
+    setMatKhau('')
+    setQmkOtp('')
+    setMkMoi('')
+    setMkXacNhan('')
+    chuyenCheDo('login')
     setThongBao('Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới.')
-    setCheDo('login')
   }
 
-  const xuLyOtp = (index: number, val: string) => {
-    const clean = val.replace(/\D/g, '').slice(-1)
-    setMaOtp((prev) => prev.map((d, i) => (i === index ? clean : d)))
-  }
+  // Chỉ để chạy thử: mỗi vai trò gợi ý 1 tài khoản để điền nhanh vào form đăng nhập
+  void (DEMO_TOOLS
+    ? (['patient', 'receptionist', 'doctor', 'pharmacist', 'cashier', 'admin'] as Role[]).flatMap((role) => {
+      const acc = db.accounts.find((a) => a.role === role && !a.locked)
+      return acc ? [{ role, username: acc.username, password: acc.password }] : []
+    })
+    : [])
 
   return (
     <div className="flex min-h-screen flex-wrap">
@@ -98,7 +103,7 @@ export default function DangNhap() {
         <div className="absolute -bottom-[110px] right-[60px] size-60 rounded-full bg-[#0f4943]" />
         <div className="relative flex items-center gap-3">
           <div className="flex size-11 items-center justify-center rounded-[13px] bg-mint text-deep">
-            <Icon name="plus" size={26} strokeWidth={2.8} />
+            <BieuTuong name="plus" size={26} strokeWidth={2.8} />
           </div>
           <div className="text-[19px] font-bold">Phòng khám đa khoa</div>
         </div>
@@ -114,7 +119,7 @@ export default function DangNhap() {
           <div className="flex flex-col gap-3">
             {tinhNang.map((f) => (
               <div key={f.title} className="flex items-center gap-3.5 rounded-[14px] bg-deep-2 px-4 py-3.5">
-                <Icon name={f.icon} size={24} className="text-mint" />
+                <BieuTuong name={f.icon} size={24} className="text-mint" />
                 <div>
                   <div className="font-semibold">{f.title}</div>
                   <div className="text-[13.5px] text-[#a9d3ce]">{f.sub}</div>
@@ -129,7 +134,7 @@ export default function DangNhap() {
       </div>
 
       <div className="flex flex-[1_1_480px] items-center justify-center px-6 py-10">
-        <div className="flex w-full max-w-[450px] flex-col">
+        <div className="flex w-full max-w-[450px] flex-col gap-4">
           {cheDo === 'login' && (
             <form onSubmit={xuLyDangNhap} className="shadow-card flex flex-col gap-[18px] rounded-[22px] bg-white p-[34px]">
               <div>
@@ -137,26 +142,21 @@ export default function DangNhap() {
                 <div className="text-[15px] text-muted">Đăng nhập để tiếp tục.</div>
               </div>
 
-              {thongBao && (
-                <div className="rounded-xl bg-[#dcf4e8] px-3.5 py-2.5 text-sm font-semibold text-[#116a40]">
-                  {thongBao}
-                </div>
-              )}
+              <HopThongBao tone="success">{thongBao}</HopThongBao>
 
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="tk" className="text-sm font-semibold">Tên đăng nhập</label>
+              <TruongNhap label="Tên đăng nhập">
                 <input
-                  id="tk"
                   value={tenDangNhap}
                   onChange={(e) => setTenDangNhap(e.target.value)}
                   placeholder="Nhập tên đăng nhập hoặc Gmail"
-                  className="min-h-[48px] w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-4 text-[15px] focus:bg-white focus:outline-2 focus:outline-brand"
+                  autoComplete="username"
+                  className={`${lopONhap} min-h-[48px] text-[15px]`}
                 />
-              </div>
+              </TruongNhap>
 
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <label htmlFor="mk" className="text-sm font-semibold">Mật khẩu</label>
+                  <label htmlFor="mk" className="text-[13px] font-bold">Mật khẩu</label>
                   <button
                     type="button"
                     onClick={() => chuyenCheDo('forgot')}
@@ -170,188 +170,103 @@ export default function DangNhap() {
                   type="password"
                   value={matKhau}
                   onChange={(e) => setMatKhau(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="min-h-[48px] w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-4 text-[15px] focus:bg-white focus:outline-2 focus:outline-brand"
+                  placeholder="••••••••"
+                  autoComplete="current-password"
+                  className={`${lopONhap} min-h-[48px] text-[15px]`}
                 />
               </div>
 
-              {loi && <div className="rounded-xl bg-[#fde4e2] px-3.5 py-2.5 text-sm text-[#9c2018]">{loi}</div>}
+              <HopThongBao tone="error">{loi}</HopThongBao>
 
-              <Btn type="submit" className="min-h-12 text-[15.5px]">Đăng nhập</Btn>
-              <Btn type="button" onClick={() => chuyenCheDo('register')} className="min-h-12 text-[15.5px]">Đăng ký</Btn>
+              <Nut type="submit" className="min-h-12 text-[15.5px]">Đăng nhập</Nut>
+              <Nut type="button" variant="light" onClick={() => chuyenCheDo('register')} className="min-h-12 text-[15.5px]">
+                Đăng ký tài khoản bệnh nhân
+              </Nut>
             </form>
           )}
 
           {cheDo === 'register' && (
-            <form onSubmit={xuLyDangKy} className="shadow-card flex flex-col gap-4 rounded-[22px] bg-white p-[32px]">
+            <form onSubmit={xuLyDangKy} className={cardClass}>
               <div>
                 <h2 className="m-0 mb-1 text-[25px] font-extrabold">Đăng ký tài khoản</h2>
-                <div className="text-[14px] text-muted">Nhập thông tin và Gmail để đặt lịch khám online.</div>
+                <div className="text-[14px] text-muted">Nhập thông tin và xác thực Gmail để đặt lịch khám online.</div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-bold">Họ và tên bệnh nhân</label>
-                  <input
-                    value={dkHoTen}
-                    onChange={(e) => setDkHoTen(e.target.value)}
-                    className="min-h-[44px] w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-3.5 text-[13.5px] focus:bg-white focus:outline-2 focus:outline-brand"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-bold">Số điện thoại</label>
-                  <input
-                    value={dkSdt}
-                    onChange={(e) => setDkSdt(e.target.value)}
-                    className="min-h-[44px] w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-3.5 text-[13.5px] focus:bg-white focus:outline-2 focus:outline-brand"
-                  />
-                </div>
+                <TruongNhap label="Họ và tên bệnh nhân">
+                  <input value={dkHoTen} onChange={(e) => setDkHoTen(e.target.value)} autoComplete="name" className={lopONhap} />
+                </TruongNhap>
+                <TruongNhap label="Số điện thoại">
+                  <input value={dkSdt} onChange={(e) => setDkSdt(e.target.value)} inputMode="tel" placeholder="0901 234 567" className={lopONhap} />
+                </TruongNhap>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[13px] font-bold">Địa chỉ Email (Gmail nhận mã OTP &amp; lịch khám)</label>
-                <div className="relative flex items-center">
-                  <input
-                    type="email"
-                    value={dkEmail}
-                    onChange={(e) => setDkEmail(e.target.value)}
-                    className="min-h-[44px] w-full rounded-xl border-[1.5px] border-brand bg-[#f0fdf9] pl-3.5 pr-24 text-[13.5px] font-bold focus:bg-white focus:outline-2 focus:outline-brand"
-                  />
-                  <span className="absolute right-2.5 rounded-lg bg-[#dcf4e8] px-2.5 py-1 text-[11px] font-bold text-[#116a40]">
-                    Xác thực
-                  </span>
-                </div>
-              </div>
+              <KhuVucOtp
+                purpose="register"
+                emailLabel="Địa chỉ Gmail "
+                email={dkEmail}
+                onEmailChange={(v) => { setDkEmail(v); setDkDaXacThuc(false) }}
+                code={dkOtp}
+                onCodeChange={setDkOtp}
+                locked={dkDaXacThuc}
+                onError={setLoi}
+              />
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[13px] font-bold">Tên đăng nhập</label>
-                <input
-                  value={dkTenDN}
-                  onChange={(e) => setDkTenDN(e.target.value)}
-                  className="min-h-[44px] w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-3.5 text-[13.5px] focus:bg-white focus:outline-2 focus:outline-brand"
-                />
-              </div>
+              {dkDaXacThuc ? (
+                <HopThongBao tone="success">✓ Gmail đã được xác thực.</HopThongBao>
+              ) : (
+                <Nut type="button" variant="light" disabled={dkOtp.length !== OTP_CONFIG.length} onClick={xacThucGmail}>
+                  Xác thực Gmail
+                </Nut>
+              )}
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[13px] font-bold">Mật khẩu</label>
-                <input
-                  type="password"
-                  value={dkMatKhau}
-                  onChange={(e) => setDkMatKhau(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="min-h-[44px] w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-3.5 text-[14px] focus:bg-white focus:outline-2 focus:outline-brand"
-                />
-              </div>
+              <TruongNhap label="Tên đăng nhập" hint="4-30 ký tự: chữ thường không dấu, số, dấu chấm hoặc gạch dưới.">
+                <input value={dkTenDN} onChange={(e) => setDkTenDN(e.target.value)} autoComplete="username" className={lopONhap} />
+              </TruongNhap>
+              <TruongNhap label="Mật khẩu" hint="Ít nhất 6 ký tự.">
+                <input type="password" value={dkMatKhau} onChange={(e) => setDkMatKhau(e.target.value)} autoComplete="new-password" className={lopONhap} />
+              </TruongNhap>
+              <TruongNhap label="Xác nhận mật khẩu">
+                <input type="password" value={dkXacNhan} onChange={(e) => setDkXacNhan(e.target.value)} autoComplete="new-password" className={lopONhap} />
+              </TruongNhap>
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[13px] font-bold">Xác nhận mật khẩu</label>
-                <input
-                  type="password"
-                  value={dkXacNhan}
-                  onChange={(e) => setDkXacNhan(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="min-h-[44px] w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-3.5 text-[14px] focus:bg-white focus:outline-2 focus:outline-brand"
-                />
-              </div>
+              <HopThongBao tone="error">{loi}</HopThongBao>
 
-              {loi && <div className="rounded-xl bg-[#fde4e2] px-3.5 py-2 text-sm text-[#9c2018]">{loi}</div>}
-
-              <Btn type="submit" className="min-h-[46px]">Đăng ký tài khoản</Btn>
-              <button
-                type="button"
-                onClick={() => chuyenCheDo('login')}
-                className="min-h-[44px] w-full cursor-pointer rounded-xl border border-[#cfe2df] bg-white text-[14px] font-bold text-ink hover:bg-soft"
-              >
+              <Nut type="submit" disabled={!dkDaXacThuc} className="min-h-[46px]">Đăng ký tài khoản</Nut>
+              <button type="button" onClick={() => chuyenCheDo('login')} className={backButtonClass}>
                 Đã có tài khoản? Quay lại đăng nhập
               </button>
             </form>
           )}
 
           {cheDo === 'forgot' && (
-            <form onSubmit={xuLyDoiMatKhau} className="shadow-card flex flex-col gap-4 rounded-[22px] bg-white p-[32px]">
+            <form onSubmit={xuLyDoiMatKhau} className={cardClass}>
               <div>
                 <h2 className="m-0 mb-1 text-[25px] font-extrabold">Quên mật khẩu</h2>
                 <div className="text-[13.5px] text-muted">Khôi phục mật khẩu bằng mã xác thực OTP gửi qua Gmail.</div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="flex min-h-[34px] items-center justify-center rounded-lg border border-brand bg-[#e8f6f3] text-[12px] font-bold text-brand">
-                  ✓ 1. Nhập Gmail nhận mã
-                </div>
-                <div className="flex min-h-[34px] items-center justify-center rounded-lg bg-deep text-[12px] font-bold text-white">
-                  2. Xác nhận OTP &amp; Đổi mới
-                </div>
-              </div>
+              <KhuVucOtp
+                purpose="reset"
+                emailLabel="Địa chỉ Gmail đã đăng ký"
+                email={qmkEmail}
+                onEmailChange={setQmkEmail}
+                code={qmkOtp}
+                onCodeChange={setQmkOtp}
+                onError={setLoi}
+              />
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[13px] font-bold">Địa chỉ Gmail đã đăng ký</label>
-                <div className="flex gap-2.5">
-                  <input
-                    type="email"
-                    value={qmkEmail}
-                    onChange={(e) => setQmkEmail(e.target.value)}
-                    className="min-h-[42px] flex-1 rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-3.5 text-[13.5px] font-bold focus:bg-white focus:outline-2 focus:outline-brand"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setDaGuiOtp(true)}
-                    className="min-h-[42px] cursor-pointer rounded-xl border border-brand bg-[#e8f6f3] px-3.5 text-[12.5px] font-bold text-brand"
-                  >
-                    Gửi lại (45s)
-                  </button>
-                </div>
-              </div>
+              <TruongNhap label="Mật khẩu mới" hint="Ít nhất 6 ký tự.">
+                <input type="password" value={mkMoi} onChange={(e) => setMkMoi(e.target.value)} autoComplete="new-password" className={lopONhap} />
+              </TruongNhap>
+              <TruongNhap label="Nhập lại mật khẩu mới">
+                <input type="password" value={mkXacNhan} onChange={(e) => setMkXacNhan(e.target.value)} autoComplete="new-password" className={lopONhap} />
+              </TruongNhap>
 
-              {daGuiOtp && (
-                <div className="rounded-xl border border-[#b7e4c7] bg-[#f0fdf4] px-3.5 py-2.5 text-[12.5px] font-bold text-[#116a40]">
-                  ✉ Đã gửi mã OTP 6 số tới hộp thư {qmkEmail || 'nguyenvanan@gmail.com'}
-                </div>
-              )}
+              <HopThongBao tone="error">{loi}</HopThongBao>
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[13px] font-bold">Mã xác thực OTP (6 chữ số trong Gmail)</label>
-                <div className="grid grid-cols-6 gap-2.5">
-                  {maOtp.map((digit, idx) => (
-                    <input
-                      key={idx}
-                      value={digit}
-                      onChange={(e) => xuLyOtp(idx, e.target.value)}
-                      className="h-[44px] w-full rounded-xl border-[1.5px] border-brand bg-white text-center text-[18px] font-bold text-deep focus:outline-2 focus:outline-brand"
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[13px] font-bold">Mật khẩu mới</label>
-                <input
-                  type="password"
-                  value={mkMoi}
-                  onChange={(e) => setMkMoi(e.target.value)}
-                  placeholder="••••••••••nop••"
-                  className="min-h-[42px] w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-3.5 text-[14px] focus:bg-white focus:outline-2 focus:outline-brand"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[13px] font-bold">Nhập lại mật khẩu mới</label>
-                <input
-                  type="password"
-                  value={mkXacNhan}
-                  onChange={(e) => setMkXacNhan(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="min-h-[42px] w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-3.5 text-[14px] focus:bg-white focus:outline-2 focus:outline-brand"
-                />
-              </div>
-
-              {loi && <div className="rounded-xl bg-[#fde4e2] px-3.5 py-2 text-sm text-[#9c2018]">{loi}</div>}
-
-              <Btn type="submit" className="min-h-[46px]">Xác nhận đổi mật khẩu</Btn>
-              <button
-                type="button"
-                onClick={() => chuyenCheDo('login')}
-                className="min-h-[44px] w-full cursor-pointer rounded-xl border border-[#cfe2df] bg-white text-[14px] font-bold text-ink hover:bg-soft"
-              >
+              <Nut type="submit" disabled={qmkOtp.length !== OTP_CONFIG.length} className="min-h-[46px]">Xác nhận đổi mật khẩu</Nut>
+              <button type="button" onClick={() => chuyenCheDo('login')} className={backButtonClass}>
                 Quay lại màn hình đăng nhập
               </button>
             </form>

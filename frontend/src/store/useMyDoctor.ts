@@ -1,8 +1,8 @@
-import { doctors } from '../data/mock'
+import { doctorOfAccount } from './selectors'
 import { useClinic } from './useClinic'
 
-// Tìm bác sĩ ứng với tài khoản đang đăng nhập (theo tên)
 export function useMyDoctor() {
-  const { user } = useClinic()
-  return doctors.find((d) => user && d.name.includes(user.name)) ?? doctors[0]
+  const { db, nguoiDung: user, danhSachBacSi: doctors } = useClinic()
+  const mine = user ? doctorOfAccount(db, user.id) : undefined
+  return doctors.find((d) => d.id === mine?.id) ?? null
 }

@@ -1,83 +1,83 @@
 # Frontend – Hệ thống đặt lịch và quản lý quy trình khám bệnh
 
-React + TypeScript + Tailwind CSS + Vite. Hiện tại chạy **chưa có backend**: dữ liệu là dữ liệu mẫu nằm trong code
-và được giữ trong bộ nhớ của trình duyệt (tải lại trang thì về lại dữ liệu mẫu ban đầu).
+React + TypeScript + Tailwind CSS + Vite.
 
-## Cách chạy trong VS Code
+Hiện tại chạy **chưa có backend**. Dữ liệu mẫu được giữ trong trình duyệt (localStorage), nên bạn thao tác thử
+được cả quy trình: đặt lịch → lễ tân → bác sĩ → dược sĩ → thu ngân. Khi có backend, chỉ cần thay phần lưu
+dữ liệu bằng gọi API (xem `docs/prompts/` ở thư mục gốc đồ án).
 
-Cần cài Node.js bản 20.19 trở lên (hoặc 22.12 trở lên). Mở thư mục `DoAn_ChuyenNganh` bằng VS Code, mở Terminal (Ctrl + `) rồi gõ:
+## Cách chạy
+
+Cần Node.js 20.19 trở lên. Mở Terminal tại thư mục `frontend`:
 
 ```bash
-cd frontend
 npm install
 npm run dev
 ```
 
-Mở trình duyệt vào http://localhost:5173
-
-Các lệnh khác:
+Mở http://localhost:5173
 
 | Lệnh | Việc làm |
 |---|---|
-| `npm run dev` | Chạy để code, sửa file là trang tự đổi |
-| `npm run build` | Kiểm tra lỗi TypeScript và build bản chạy thật |
-| `npm run lint` | Kiểm tra code |
+| `npm run dev` | Chạy để lập trình |
+| `npm run build` | Kiểm tra kiểu + đóng gói |
+| `npm run lint` | Soi lỗi code |
+| `npm run test:rules` | Chạy 20 bài kiểm tra luật nghiệp vụ (không cần mở trình duyệt) |
 
-## Tài khoản mẫu (mật khẩu đều là `123456`)
+## File `.env`
 
-| Tên đăng nhập | Vai trò |
+Sao chép `.env.example` thành `.env`.
+
+- `VITE_API_URL`: địa chỉ backend (dùng khi nối API).
+- `VITE_DEMO_TOOLS`: `true` thì trang đăng nhập có sẵn nút tài khoản dùng thử và nút khôi phục dữ liệu mẫu. **Khi nộp bài đặt `false`.**
+
+## Tài khoản dùng thử (mật khẩu đều là `123456`)
+
+| Vai trò | Tên đăng nhập |
 |---|---|
-| `benhnhan` | Bệnh nhân (Nguyễn Văn An) |
-| `letan` | Lễ tân |
-| `bacsi` | Bác sĩ (BS. Nguyễn Minh Anh) |
-| `duocsi` | Dược sĩ |
-| `thungan` | Thu ngân |
-| `admin` | Quản trị viên |
+| Bệnh nhân | `benhnhan` |
+| Lễ tân | `letan` |
+| Bác sĩ | `bacsi` (và `bacsi.nhi`, `bacsi.tmh`, `bacsi.dalieu`, `bacsi.ngoai`) |
+| Dược sĩ | `duocsi` |
+| Thu ngân | `thungan` |
+| Quản trị | `admin` |
 
-Trong lúc demo có ô **Đổi nhanh vai trò** (ở menu bên trái, hoặc góc trên với bệnh nhân) để đổi vai trò mà không cần đăng xuất.
-
-## Chạy thử cả quy trình khám
-
-1. **Bệnh nhân** đặt lịch ở trang Đặt lịch, xem lại ở Lịch của tôi.
-2. **Lễ tân** bấm Xác nhận đến, hệ thống cấp số thứ tự. Khách chưa đặt thì bấm Đăng ký khám vãng lai.
-3. **Bác sĩ** chọn bệnh nhân trong hàng chờ, ghi bệnh án, kê thuốc, hẹn tái khám, bấm Hoàn tất khám.
-4. **Dược sĩ** bấm Nhập đơn, tính tiền thuốc. Lúc này nút Giao thuốc chưa bấm được.
-5. **Thu ngân** thu tiền (tiền khám + tiền thuốc) và ghi nhận đã thanh toán. Bệnh nhân không có thuốc thì chỉ thu tiền khám.
-6. **Dược sĩ** thấy đã thanh toán thì mới bấm được Giao thuốc.
-7. **Quản trị viên** xem thống kê, tạo hoặc khóa tài khoản.
+Mỗi tab trình duyệt giữ 1 người đăng nhập riêng, nên có thể mở nhiều tab (mỗi tab 1 vai trò) để xem dữ liệu chạy qua lại.
 
 ## Cấu trúc thư mục
 
 ```
 src/
-  main.tsx, App.tsx      Khởi động và khai báo đường dẫn (route) cho từng vai trò
-  index.css              Tailwind và màu của giao diện
-  types/                 Kiểu dữ liệu (Appointment, Prescription, Invoice...)
-  data/                  Dữ liệu mẫu (mock.ts)
-  store/                 Nơi giữ dữ liệu và các thao tác của phòng khám (ClinicContext)
-  components/            Thành phần dùng chung: menu, nút, thẻ, thanh tiến trình...
-  pages/
-    Login.tsx
-    patient/             Trang chủ, Đặt lịch, Lịch của tôi
-    reception/           Lịch khám hôm nay, Hồ sơ bệnh nhân
-    doctor/              Khám bệnh, Đã khám hôm nay
-    pharmacist/          Đơn thuốc
-    cashier/             Hóa đơn
-    admin/               Thống kê, Tài khoản và phân quyền, Danh mục
+  pages/        Mỗi vai trò 1 thư mục: benh-nhan, le-tan, bac-si, duoc-si, thu-ngan, quan-tri
+  components/   Phần giao diện dùng chung (layout, form, ô nhập OTP...)
+  store/
+    domain/     LUẬT NGHIỆP VỤ: mỗi file là 1 nhóm việc (booking, clinical, billing...).
+                Mỗi hàm nhận dữ liệu cũ + thông tin nhập, trả về dữ liệu mới hoặc câu báo lỗi.
+    ClinicContext.tsx   Gọi các luật ở trên rồi lưu lại
+    db.ts       Đọc / ghi localStorage
+  data/         Dữ liệu mẫu
+  config.ts     Hằng số (mỗi khung giờ tối đa 3 người, giờ khám...)
+tests/rules.test.ts     Kiểm tra luật nghiệp vụ
 ```
 
-Đường dẫn: `/dang-nhap`, `/benh-nhan`, `/le-tan`, `/bac-si`, `/duoc-si`, `/thu-ngan`, `/quan-tri`.
-Vào sai vai trò thì bị đưa về trang của vai trò đó (`components/RequireRole.tsx`, sau này backend sẽ chặn thêm bằng Guards).
+Muốn hiểu 1 chức năng: mở file trong `store/domain/` — đó là nơi quyết định "được hay không được".
+Trang trong `pages/` chỉ hiển thị và gọi hàm.
 
-## Khi có backend NestJS
+## Các luật chính
 
-Tất cả thao tác với dữ liệu đang nằm trong `src/store/ClinicContext.tsx` (đăng nhập, đặt lịch, cấp số, kê đơn, tính tiền, thu tiền, giao thuốc...).
-Mỗi hàm ở đó sau này đổi thành một lệnh gọi API, còn các trang trong `pages/` gần như không phải sửa.
-Cấu hình gọi API (proxy sang cổng của backend) thêm vào `vite.config.ts`.
+- Mỗi khung giờ của 1 bác sĩ nhận tối đa 3 người. Một bệnh nhân không đặt 2 lịch cùng ngày cùng giờ.
+- Tài khoản đã có dữ liệu (lịch hẹn, bệnh án...) thì **chỉ khóa**, không xóa. Tài khoản chưa có dữ liệu thì xóa được.
+- Khóa bác sĩ bị chặn nếu bác sĩ còn lịch sắp tới chưa khám.
+- Giá khám và giá thuốc được lưu lại lúc khám, sau này đổi giá không làm sai hóa đơn cũ.
+- Thu ngân chỉ thu tiền khi dược sĩ đã tính xong tiền thuốc. Dược sĩ chỉ giao thuốc sau khi đã thanh toán.
+- Hiện chỉ bật thanh toán tiền mặt.
+- Mã OTP (đăng ký, quên mật khẩu): 6 số, hết hạn sau 10 phút, sai 5 lần thì bị khóa mã, gửi lại sau 45 giây.
+  Bản demo hiện mã ngay trên màn hình vì chưa gửi email thật.
 
 ## Chưa làm
 
-- Backend và cơ sở dữ liệu.
-- Danh mục mới chỉ xem, chưa thêm, sửa, xóa.
-- Đăng ký tài khoản bệnh nhân mới, thông báo (chuông chỉ để hiển thị).
-- Dữ liệu chưa lưu lại khi tải lại trang.
+- Nối backend và cơ sở dữ liệu MySQL.
+- Quản lý lịch làm việc của bác sĩ (bảng `lich_lam_viec` đã có trong `schema.sql`).
+- Chuông thông báo, trạng thái "không đến", admin đặt lại mật khẩu cho người khác.
+- Thống kê 7 ngày / 30 ngày đang là số mẫu (thống kê hôm nay tính từ dữ liệu thật).
+- Ngày "hôm nay" trong bản demo cố định là 26/10/2026 (`TODAY` trong `config.ts`) để dữ liệu mẫu luôn khớp.

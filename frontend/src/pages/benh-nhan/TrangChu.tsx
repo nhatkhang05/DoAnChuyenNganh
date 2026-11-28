@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import Icon, { type IconName } from '../../components/Icon'
-import { BtnLink, Card, Chip, SampleNote, Tag } from '../../components/ui'
-import { bookingDays, CURRENT_PATIENT_ID, doctors, slotTimes, specialties } from '../../data/mock'
+import BieuTuong, { type TenBieuTuong } from '../../components/BieuTuong'
+import { NutLienKet, TheNoiDung, NutLoc, NhanTrangThai } from '../../components/thanh-phan-chung'
+import { slotTimes, specialties, TODAY } from '../../config'
+import { cacNgayDatLich, soSanhNgay } from '../../lib/ngay-thang'
+import { nhanNgay, chuCaiDau, dinhDangTien, nhanThang } from '../../lib/dinh-dang'
+import { byDateTime, isSlotFull, patientBusyAt, patientOfAccount } from '../../store/selectors'
 import { useClinic } from '../../store/useClinic'
-import { dayLabel, findDoctor, initialOf, isSlotBusy, money, monthLabel } from '../../utils'
 
-const tiles: { to: string; icon: IconName; title: string; sub: string; color: string }[] = [
+const tiles: { to: string; icon: TenBieuTuong; title: string; sub: string; color: string }[] = [
   { to: '/benh-nhan/dat-lich', icon: 'cal', title: 'Đặt lịch khám', sub: 'Chọn bác sĩ, giờ trống', color: '#0b8f84' },
   { to: '/benh-nhan/lich-cua-toi', icon: 'list', title: 'Lịch của tôi', sub: 'Xem, đổi, hủy lịch', color: '#e0a526' },
   { to: '/benh-nhan/lich-cua-toi', icon: 'pill', title: 'Đơn thuốc', sub: 'Đơn và tình trạng thanh toán', color: '#5b8def' },
@@ -15,20 +17,31 @@ const tiles: { to: string; icon: IconName; title: string; sub: string; color: st
 const gradients = ['from-[#0b8f84] to-[#3fd1c0]', 'from-[#5b8def] to-[#8fb2ff]', 'from-[#e0a526] to-[#f3cf7a]', 'from-[#e5533d] to-[#f59a8a]']
 
 export default function TrangChu() {
-  const { user, appointments } = useClinic()
+  const { db, nguoiDung: user, danhSachBacSi: doctors } = useClinic()
   const [spec, setSpec] = useState('Tất cả')
   const [keyword, setKeyword] = useState('')
 
-  const upcoming = appointments.find((a) => a.patientId === CURRENT_PATIENT_ID && (a.status === 'booked' || a.status === 'arrived'))
-  const shown = doctors.filter(
-    (d) => (spec === 'Tất cả' || d.specialty === spec) && (d.name + d.specialty).toLowerCase().includes(keyword.trim().toLowerCase()),
-  )
-  // giờ trống gần nhất của bác sĩ trong 7 ngày tới
+  const patient = user ? patientOfAccount(db, user.id) : undefined
+
+  // Lịch sắp tới gần nhất (chưa khám, chưa hủy, chưa qua ngày)
+  const upcoming = db.appointments
+    .filter((a) => a.patientId === patient?.id && (a.status === 'booked' || a.status === 'arrived') && soSanhNgay(a.date, TODAY) >= 0)
+    .sort(byDateTime)[0]
+  const upcomingDoctor = doctors.find((d) => d.id === upcoming?.doctorId)
+
+  const bookable = doctors.filter((d) => d.bookable)
+  const text = keyword.trim().toLowerCase()
+  const shown = bookable.filter((d) => (spec === 'Tất cả' || d.specialty === spec) && (d.name + d.specialty).toLowerCase().includes(text))
+
+  // Giờ trống gần nhất của bác sĩ trong 7 ngày tới
   const nextFree = (doctorId: number) => {
-    for (let di = 0; di < bookingDays.length; di++)
-      for (let si = 0; si < slotTimes.length; si++)
-        if (!isSlotBusy(appointments, doctorId, bookingDays[di].date, slotTimes[si], di, si))
-          return `${slotTimes[si]} ${di === 0 ? 'hôm nay' : bookingDays[di].date.slice(0, 5)}`
+    for (const day of cacNgayDatLich()) {
+      for (const time of slotTimes) {
+        if (!isSlotFull(db, doctorId, day.date, time) && !(patient && patientBusyAt(db, patient.id, day.date, time))) {
+          return `${time} ${day.date === TODAY ? 'hôm nay' : day.date.slice(0, 5)}`
+        }
+      }
+    }
     return 'Hết chỗ'
   }
 
@@ -39,48 +52,48 @@ export default function TrangChu() {
           <div className="absolute -right-[60px] -top-[60px] size-60 rounded-full bg-white/[.07]" />
           <div className="relative text-[15px] text-[#bfe9e3]">Xin chào, {user?.name}</div>
           <h1 className="relative m-0 text-4xl font-extrabold leading-tight">Hôm nay bạn muốn<br />khám gì?</h1>
-          <div className="relative flex min-h-12 max-w-[520px] items-center gap-2.5 rounded-[14px] bg-white px-4 text-muted shadow-card">
-            <Icon name="search" size={20} />
+          <div className="shadow-card relative flex min-h-12 max-w-[520px] items-center gap-2.5 rounded-[14px] bg-white px-4 text-muted">
+            <BieuTuong name="search" size={20} />
             <input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Tìm bác sĩ hoặc chuyên khoa..." className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-ink outline-0" />
           </div>
         </div>
-        <Card className="flex min-w-0 flex-[2_1_300px] flex-col gap-3.5 p-6">
+        <TheNoiDung className="flex min-w-0 flex-[2_1_300px] flex-col gap-3.5 p-6">
           <div className="flex items-center justify-between">
             <div className="text-base font-bold">Lịch sắp tới</div>
-            {upcoming && <Tag tone={upcoming.status === 'arrived' ? 'info' : 'ok'}>{upcoming.status === 'arrived' ? 'Đã đến' : 'Đã đặt'}</Tag>}
+            {upcoming && <NhanTrangThai tone={upcoming.status === 'arrived' ? 'info' : 'ok'}>{upcoming.status === 'arrived' ? 'Đã đến' : 'Đã đặt'}</NhanTrangThai>}
           </div>
           {upcoming ? (
             <>
               <div className="flex items-center gap-4">
                 <div className="w-[68px] rounded-2xl bg-brand-soft py-2.5 text-center text-[#07685f]">
-                  <div className="text-[12.5px] font-semibold">{monthLabel(upcoming.date)}</div>
-                  <div className="text-[28px] font-extrabold leading-[1.1]">{dayLabel(upcoming.date)}</div>
+                  <div className="text-[12.5px] font-semibold">{nhanThang(upcoming.date)}</div>
+                  <div className="text-[28px] font-extrabold leading-[1.1]">{nhanNgay(upcoming.date)}</div>
                 </div>
                 <div>
                   <div className="text-xl font-extrabold">{upcoming.time}</div>
-                  <div className="text-[14.5px]">{findDoctor(upcoming.doctorId)?.name}</div>
-                  <div className="text-[13.5px] text-muted">{findDoctor(upcoming.doctorId)?.specialty}</div>
+                  <div className="text-[14.5px]">{upcomingDoctor?.name}</div>
+                  <div className="text-[13.5px] text-muted">{upcomingDoctor?.specialty}</div>
                 </div>
               </div>
               <div className="rounded-xl bg-soft px-3 py-2.5 text-[13.5px] leading-normal text-muted">
                 {upcoming.queueNo ? `Số thứ tự của bạn: ${upcoming.queueNo}. Vui lòng chờ gọi tên.` : 'Đến sớm 10 phút, báo lễ tân để được cấp số thứ tự.'}
               </div>
-              <BtnLink to="/benh-nhan/lich-cua-toi" variant="light" size="sm">Xem chi tiết</BtnLink>
+              <NutLienKet to="/benh-nhan/lich-cua-toi" variant="light" size="sm">Xem chi tiết</NutLienKet>
             </>
           ) : (
             <>
               <div className="rounded-xl bg-soft px-3 py-4 text-sm text-muted">Bạn chưa có lịch khám nào sắp tới.</div>
-              <BtnLink to="/benh-nhan/dat-lich" size="sm">Đặt lịch ngay</BtnLink>
+              <NutLienKet to="/benh-nhan/dat-lich" size="sm">Đặt lịch ngay</NutLienKet>
             </>
           )}
-        </Card>
+        </TheNoiDung>
       </div>
 
       <div className="flex flex-wrap gap-4">
         {tiles.map((t) => (
           <Link key={t.title} to={t.to} className="shadow-card flex flex-[1_1_200px] items-center gap-3.5 rounded-[18px] bg-white p-[18px] text-ink no-underline hover:-translate-y-0.5">
             <div style={{ background: t.color }} className="flex size-[50px] items-center justify-center rounded-[15px] text-white">
-              <Icon name={t.icon} size={24} />
+              <BieuTuong name={t.icon} size={24} />
             </div>
             <div>
               <div className="text-[15.5px] font-bold">{t.title}</div>
@@ -95,29 +108,28 @@ export default function TrangChu() {
           <div className="text-[22px] font-extrabold">Tìm bác sĩ</div>
           <div className="flex flex-wrap gap-2">
             {['Tất cả', ...specialties].map((s) => (
-              <Chip key={s} active={spec === s} onClick={() => setSpec(s)}>{s}</Chip>
+              <NutLoc key={s} active={spec === s} onClick={() => setSpec(s)}>{s}</NutLoc>
             ))}
           </div>
         </div>
         <div className="flex flex-wrap gap-[18px]">
           {shown.map((d, i) => (
-            <Card key={d.id} className="flex max-w-[380px] flex-[1_1_250px] flex-col gap-3.5 p-[22px]">
+            <TheNoiDung key={d.id} className="flex max-w-[380px] flex-[1_1_250px] flex-col gap-3.5 p-[22px]">
               <div className="flex items-center gap-3.5">
-                <div className={`flex size-[62px] items-center justify-center rounded-full bg-gradient-to-br ${gradients[i % gradients.length]} text-2xl font-extrabold text-white`}>{initialOf(d.name)}</div>
+                <div className={`flex size-[62px] items-center justify-center rounded-full bg-gradient-to-br ${gradients[i % gradients.length]} text-2xl font-extrabold text-white`}>{chuCaiDau(d.name)}</div>
                 <div>
                   <div className="text-[17px] font-extrabold">{d.name}</div>
-                  <Tag tone="info" className="mt-1">{d.specialty}</Tag>
+                  <NhanTrangThai tone="info" className="mt-1">{d.specialty}</NhanTrangThai>
                 </div>
               </div>
               <div className="flex justify-between text-sm"><span className="text-muted">Giờ trống gần nhất</span><b>{nextFree(d.id)}</b></div>
-              <div className="flex justify-between text-sm"><span className="text-muted">Tiền khám</span><b>{money(d.price)}</b></div>
-              <BtnLink to={`/benh-nhan/dat-lich?bacsi=${d.id}`} className="mt-auto">Đặt lịch với bác sĩ</BtnLink>
-            </Card>
+              <div className="flex justify-between text-sm"><span className="text-muted">Tiền khám</span><b>{dinhDangTien(d.price)}</b></div>
+              <NutLienKet to={`/benh-nhan/dat-lich?bacsi=${d.id}`} className="mt-auto">Đặt lịch với bác sĩ</NutLienKet>
+            </TheNoiDung>
           ))}
           {shown.length === 0 && <div className="text-sm text-muted">Không tìm thấy bác sĩ phù hợp.</div>}
         </div>
       </div>
-      <SampleNote />
     </>
   )
 }

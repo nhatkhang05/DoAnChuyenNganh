@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
-import PatientLayout from './components/PatientLayout'
-import RequireRole from './components/RequireRole'
-import StaffLayout from './components/StaffLayout'
+import BoCucBenhNhan from './components/BoCucBenhNhan'
+import YeuCauVaiTro from './components/YeuCauVaiTro'
+import BoCucNhanVien from './components/BoCucNhanVien'
 import DangNhap from './pages/DangNhap'
 import TaiKhoan from './pages/quan-tri/TaiKhoan'
 import DanhMuc from './pages/quan-tri/DanhMuc'
@@ -22,8 +22,8 @@ export default function App() {
       <Route path="/dang-nhap" element={<DangNhap />} />
 
       {/* Bệnh nhân */}
-      <Route element={<RequireRole role="patient" />}>
-        <Route element={<PatientLayout />}>
+      <Route element={<YeuCauVaiTro role="patient" />}>
+        <Route element={<BoCucBenhNhan />}>
           <Route path="/benh-nhan" element={<TrangChu />} />
           <Route path="/benh-nhan/dat-lich" element={<DatLich />} />
           <Route path="/benh-nhan/lich-cua-toi" element={<LichCuaToi />} />
@@ -31,40 +31,40 @@ export default function App() {
       </Route>
 
       {/* Lễ tân */}
-      <Route element={<RequireRole role="receptionist" />}>
-        <Route element={<StaffLayout />}>
+      <Route element={<YeuCauVaiTro role="receptionist" />}>
+        <Route element={<BoCucNhanVien />}>
           <Route path="/le-tan" element={<LichHomNay />} />
           <Route path="/le-tan/ho-so" element={<HoSo />} />
         </Route>
       </Route>
 
       {/* Bác sĩ */}
-      <Route element={<RequireRole role="doctor" />}>
-        <Route element={<StaffLayout />}>
+      <Route element={<YeuCauVaiTro role="doctor" />}>
+        <Route element={<BoCucNhanVien />}>
           <Route path="/bac-si" element={<KhamBenh />} />
           <Route path="/bac-si/da-kham" element={<DaKham />} />
         </Route>
       </Route>
 
       {/* Dược sĩ */}
-      <Route element={<RequireRole role="pharmacist" />}>
-        <Route element={<StaffLayout />}>
+      <Route element={<YeuCauVaiTro role="pharmacist" />}>
+        <Route element={<BoCucNhanVien />}>
           <Route path="/duoc-si" element={<DonThuoc mode="pending" />} />
           <Route path="/duoc-si/da-giao" element={<DonThuoc mode="delivered" />} />
         </Route>
       </Route>
 
       {/* Thu ngân */}
-      <Route element={<RequireRole role="cashier" />}>
-        <Route element={<StaffLayout />}>
+      <Route element={<YeuCauVaiTro role="cashier" />}>
+        <Route element={<BoCucNhanVien />}>
           <Route path="/thu-ngan" element={<HoaDon mode="pending" />} />
           <Route path="/thu-ngan/da-thu" element={<HoaDon mode="paid" />} />
         </Route>
       </Route>
 
       {/* Quản trị viên */}
-      <Route element={<RequireRole role="admin" />}>
-        <Route element={<StaffLayout />}>
+      <Route element={<YeuCauVaiTro role="admin" />}>
+        <Route element={<BoCucNhanVien />}>
           <Route path="/quan-tri" element={<ThongKe />} />
           <Route path="/quan-tri/tai-khoan" element={<TaiKhoan />} />
           <Route path="/quan-tri/danh-muc" element={<DanhMuc />} />

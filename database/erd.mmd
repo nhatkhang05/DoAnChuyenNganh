@@ -1,0 +1,140 @@
+erDiagram
+    VAI_TRO ||--o{ TAI_KHOAN : "gan vai tro"
+    TAI_KHOAN |o--o| BENH_NHAN : "so huu (vang lai: khong co)"
+    TAI_KHOAN |o--o| BAC_SI : "so huu"
+    TAI_KHOAN ||--o{ THONG_BAO : "nhan"
+    CHUYEN_KHOA ||--o{ BAC_SI : "thuoc"
+    BAC_SI ||--o{ LICH_LAM_VIEC : "quan tri xep ca"
+    BAC_SI ||--o{ LICH_HEN : "tiep nhan"
+    BENH_NHAN ||--o{ LICH_HEN : "dat"
+    LICH_HEN ||--o| PHIEU_KHAM : "tao ra"
+    PHIEU_KHAM ||--o| DON_THUOC : "co"
+    PHIEU_KHAM ||--o| HOA_DON : "co"
+    DON_THUOC ||--|{ CHI_TIET_DON_THUOC : "gom"
+    THUOC ||--o{ CHI_TIET_DON_THUOC : "duoc ke"
+    TAI_KHOAN ||--o{ DON_THUOC : "duoc si xu ly"
+    TAI_KHOAN ||--o{ HOA_DON : "thu ngan thu"
+
+    VAI_TRO {
+        int id PK
+        varchar ma_vai_tro UK
+        varchar ten_vai_tro
+    }
+    TAI_KHOAN {
+        int id PK
+        int vai_tro_id FK
+        varchar ten_dang_nhap UK
+        varchar mat_khau_hash
+        varchar email UK
+        varchar ho_ten
+        enum trang_thai "ACTIVE|LOCKED"
+        datetime lan_dang_nhap_cuoi "NULL = chua dang nhap"
+    }
+    OTP_CODE {
+        int id PK
+        varchar email
+        enum loai "DANG_KY|QUEN_MAT_KHAU"
+        varchar ma_hash
+        datetime het_han
+        tinyint so_lan_sai
+        boolean da_dung
+    }
+    BENH_NHAN {
+        int id PK
+        int tai_khoan_id FK,UK "NULL = vang lai"
+        varchar ho_ten
+        smallint nam_sinh "NULL"
+        enum gioi_tinh "NAM|NU, NULL"
+        varchar so_dien_thoai
+        varchar cccd UK "NULL"
+    }
+    CHUYEN_KHOA {
+        int id PK
+        varchar ten_chuyen_khoa UK
+        boolean hoat_dong
+    }
+    BAC_SI {
+        int id PK
+        int tai_khoan_id FK,UK
+        int chuyen_khoa_id FK
+        decimal gia_kham
+        varchar hoc_vi "danh hieu, NULL"
+        varchar chuc_vu "NULL"
+        varchar the_manh "gioi nhat ve, NULL"
+        tinyint so_nam_kinh_nghiem "NULL"
+        varchar gioi_thieu "NULL"
+    }
+    LICH_LAM_VIEC {
+        int id PK
+        int bac_si_id FK
+        date ngay
+        time gio_bat_dau
+        time gio_ket_thuc
+        int thoi_luong_phut
+        enum trang_thai "LAM|NGHI"
+        varchar ly_do_nghi "NULL"
+    }
+    LICH_HEN {
+        int id PK
+        int benh_nhan_id FK
+        int bac_si_id FK
+        date ngay_kham
+        time gio_kham
+        int so_thu_tu "theo ngay, UK(ngay_kham, so_thu_tu)"
+        time gio_den "gio le tan bam da den, NULL"
+        enum loai_dat "ONLINE|VANG_LAI"
+        varchar ly_do_kham
+        varchar ly_do_huy "NULL"
+        enum trang_thai "DA_DAT|DA_DEN|DANG_KHAM|DA_KHAM|DA_HUY|KHONG_DEN"
+        varchar khoa_benh_nhan_gio UK "cot sinh tu dong"
+    }
+    PHIEU_KHAM {
+        int id PK
+        int lich_hen_id FK,UK
+        text trieu_chung
+        text chan_doan
+        text ket_qua_kham
+        date ngay_tai_kham
+    }
+    THUOC {
+        int id PK
+        varchar ten_thuoc
+        varchar don_vi
+        decimal gia
+        boolean con_ban
+    }
+    DON_THUOC {
+        int id PK
+        int phieu_kham_id FK,UK
+        decimal tong_tien_thuoc
+        enum trang_thai "CHO_XU_LY|DA_TINH_TIEN|DA_GIAO"
+        int duoc_si_id FK
+        datetime ngay_giao
+    }
+    CHI_TIET_DON_THUOC {
+        int id PK
+        int don_thuoc_id FK
+        int thuoc_id FK
+        int so_luong
+        varchar cach_dung
+        decimal don_gia
+    }
+    HOA_DON {
+        int id PK
+        int phieu_kham_id FK,UK
+        decimal tien_kham
+        decimal tien_thuoc
+        decimal tong_tien
+        enum hinh_thuc_thanh_toan "TIEN_MAT"
+        enum trang_thai "CHO_THANH_TOAN|DA_THANH_TOAN"
+        datetime ngay_thanh_toan
+        int thu_ngan_id FK
+    }
+    THONG_BAO {
+        int id PK
+        int tai_khoan_id FK
+        varchar loai
+        varchar noi_dung
+        boolean da_doc
+        datetime ngay_tao
+    }
