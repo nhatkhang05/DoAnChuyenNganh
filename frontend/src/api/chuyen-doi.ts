@@ -37,6 +37,23 @@ export function ngayGiaoDienSangApi(ngay: string): string {
   return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`
 }
 
+const dinhDangNgayVN = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+// Ngày hôm nay theo giờ Việt Nam: YYYY-MM-DD (dùng cho API / input[type="date"])
+export function homNayApi(): string {
+  return dinhDangNgayVN.format(new Date())
+}
+
+// Ngày hôm nay theo giờ Việt Nam: dd/MM/yyyy (dùng để hiển thị)
+export function homNayGiaoDien(): string {
+  return ngayApiSangGiaoDien(homNayApi())
+}
+
 const dinhDangGioVN = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Ho_Chi_Minh',
   hour: '2-digit',

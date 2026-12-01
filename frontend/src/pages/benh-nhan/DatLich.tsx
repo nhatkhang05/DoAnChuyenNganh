@@ -13,6 +13,7 @@ import {
 } from '../../api/benh-nhan'
 import { layThongBaoLoi } from '../../api/client'
 import { HopThongBao } from '../../components/bieu-mau'
+import { HoSoBacSi, KhungTheBacSi } from '../../components/HoSoBacSi'
 import { KhungTrong, Nut, NutLienKet, TheNoiDung, TieuDeTrang } from '../../components/thanh-phan-chung'
 import { SLOT_CAPACITY } from '../../config'
 import { chuCaiDau, dinhDangTien } from '../../lib/dinh-dang'
@@ -241,11 +242,16 @@ export default function DatLich() {
                 const khongCoCa = d.hasShift === false
                 const dangChon = doctorId === d.id
                 return (
-                  <button
+                  <KhungTheBacSi
                     key={d.id}
-                    type="button"
-                    disabled={khongCoCa}
-                    onClick={() => { setDoctorId(d.id); setTime(''); touch() }}
+                    bacSi={d}
+                    chiMoModalKhiKhongHover
+                    khiBamThe={() => {
+                      if (khongCoCa) return
+                      setDoctorId(d.id)
+                      setTime('')
+                      touch()
+                    }}
                     className={`flex flex-[1_1_200px] items-center gap-3 rounded-2xl border-2 px-3.5 py-3 text-left ${
                       khongCoCa
                         ? 'cursor-not-allowed border-[#eceff0] bg-[#eceff0] text-[#9aa9a7]'
@@ -253,16 +259,28 @@ export default function DatLich() {
                           ? 'cursor-pointer border-brand bg-[#e8f6f3]'
                           : 'cursor-pointer border-line bg-white'
                     }`}
-                  >
-                    <div className="flex size-11 items-center justify-center rounded-full bg-brand font-extrabold text-white">{chuCaiDau(d.fullName)}</div>
-                    <div>
-                      <div className="text-[14.5px] font-bold">{d.fullName}</div>
-                      <div className="text-[13px] text-muted">{d.specialty}</div>
-                    </div>
-                  </button>
+                    nutMoClassName={`flex items-center gap-3 rounded-xl border-0 bg-transparent p-0 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                      khongCoCa ? 'cursor-not-allowed text-[#9aa9a7]' : 'cursor-pointer text-ink'
+                    }`}
+                    phanDau={
+                      <>
+                        <div className="flex size-11 flex-none items-center justify-center rounded-full bg-brand font-extrabold text-white">{chuCaiDau(d.fullName)}</div>
+                        <div>
+                          <div className="text-[14.5px] font-bold">{d.fullName}</div>
+                          <div className={`text-[13px] ${khongCoCa ? 'text-[#9aa9a7]' : 'text-muted'}`}>{d.specialty}</div>
+                        </div>
+                      </>
+                    }
+                  />
                 )
               })}
             </div>
+            {doctor && (
+              <div className="rounded-2xl border border-line bg-soft p-4">
+                <div className="mb-2 text-[12.5px] font-bold uppercase tracking-wide text-[#07685f]">Bác sĩ đang chọn</div>
+                <HoSoBacSi bacSi={doctor} gon />
+              </div>
+            )}
           </TheNoiDung>
 
           <TheNoiDung className="flex flex-col gap-4 p-[22px]">

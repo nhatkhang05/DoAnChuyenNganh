@@ -1,9 +1,12 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ComponentPropsWithRef, HTMLAttributes, ReactNode } from 'react'
 import { Link, type LinkProps } from 'react-router-dom'
 
 // ---- Thẻ nội dung (card) ----
-export function TheNoiDung({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`shadow-card rounded-[18px] bg-white ${className}`}>{children}</div>
+interface TheNoiDungProps extends HTMLAttributes<HTMLDivElement> {
+  children: ReactNode
+}
+export function TheNoiDung({ children, className = '', ...rest }: TheNoiDungProps) {
+  return <div className={`shadow-card rounded-[18px] bg-white ${className}`} {...rest}>{children}</div>
 }
 
 // ---- Nhãn trạng thái ----
@@ -35,7 +38,7 @@ const base =
   'inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl font-semibold no-underline disabled:cursor-not-allowed disabled:!bg-[#d6e0de] disabled:!text-[#6a807d] disabled:!shadow-none'
 const sizes = { md: 'min-h-[46px] px-5 text-[15px]', sm: 'min-h-[38px] rounded-[10px] px-3.5 text-sm' }
 
-interface NutProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface NutProps extends ComponentPropsWithRef<'button'> {
   variant?: keyof typeof variants
   size?: keyof typeof sizes
 }

@@ -1,29 +1,85 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { TruongNhap, lopONhap, HopThongBao } from '../../components/bieu-mau'
+import { layDanhSachBacSi, type BacSiBenhNhan } from '../../api/benh-nhan'
+import { layThongBaoLoi } from '../../api/client'
+import {
+  dangKyVangLaiApi,
+  layLichHomNay,
+  suaBenhNhanApi,
+  suaLichKhamApi,
+  timBenhNhanApi,
+  xacNhanDenApi,
+  type BenhNhanLeTan,
+  type LichHomNayLeTan,
+} from '../../api/le-tan'
+import { HopThongBao, lopONhap, TruongNhap } from '../../components/bieu-mau'
 import BieuTuong from '../../components/BieuTuong'
-import { AnhDaiDien, Nut, TheNoiDung, KhungTrong, TieuDeTrang, NhanTrangThai } from '../../components/thanh-phan-chung'
-import { TODAY } from '../../config'
-import { nhanGioiTinh, chuCaiDau, chuDongThuoc, dinhDangTien } from '../../lib/dinh-dang'
-import { byDateTime, nextQueueNo } from '../../store/selectors'
-import { useClinic } from '../../store/useClinic'
-import { chiLaySo, boDau } from '../../lib/kiem-tra'
-import type { Gender, Patient } from '../../types'
+import { AnhDaiDien, KhungTrong, NhanTrangThai, Nut, TheNoiDung, TieuDeTrang } from '../../components/thanh-phan-chung'
+import { chuCaiDau, dinhDangTien, nhanGioiTinh } from '../../lib/dinh-dang'
+import type { Gender } from '../../types'
 
 export default function HoSo() {
-  const { db } = useClinic()
   const [keyword, setKeyword] = useState('')
+  const [patients, setPatients] = useState<BenhNhanLeTan[]>([])
+  const [todayList, setTodayList] = useState<LichHomNayLeTan[]>([])
+  const [doctors, setDoctors] = useState<BacSiBenhNhan[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [dangTim, setDangTim] = useState(false)
+  const [searchError, setSearchError] = useState('')
 
-  const text = boDau(keyword.trim()).toLowerCase()
-  const digits = chiLaySo(keyword)
-  const patients = db.patients.filter(
-    (p) => !text || boDau(p.name).toLowerCase().includes(text) || (digits.length > 0 && chiLaySo(p.phone).includes(digits)),
-  )
+  const taiDuLieuChung = useCallback(async () => {
+    const [dsLich, dsBacSi] = await Promise.all([layLichHomNay(), layDanhSachBacSi()])
+    setTodayList(dsLich)
+    setDoctors(dsBacSi)
+  }, [])
+
+  useEffect(() => {
+    let huy = false
+    Promise.all([layLichHomNay(), layDanhSachBacSi()])
+      .then(([dsLich, dsBacSi]) => {
+        if (huy) return
+        setTodayList(dsLich)
+        setDoctors(dsBacSi)
+      })
+      .catch((err) => {
+        if (!huy) setSearchError(layThongBaoLoi(err))
+      })
+    return () => {
+      huy = true
+    }
+  }, [])
+
+  const timLai = useCallback(async (tuKhoa: string) => {
+    const q = tuKhoa.trim().replace(/\s+/g, ' ')
+    if (q.length < 2) return
+    setDangTim(true)
+    setSearchError('')
+    try {
+      const ds = await timBenhNhanApi(q)
+      setPatients(ds)
+    } catch (err) {
+      setSearchError(layThongBaoLoi(err))
+    } finally {
+      setDangTim(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const q = keyword.trim().replace(/\s+/g, ' ')
+    if (q.length < 2) return
+    const timer = window.setTimeout(() => {
+      timLai(q)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [keyword, timLai])
+
   const current = patients.find((p) => p.id === selectedId) ?? patients[0]
 
   // Lịch hôm nay của 1 bệnh nhân (chưa hủy)
-  const todayOf = (patientId: number) => db.appointments.find((a) => a.patientId === patientId && a.date === TODAY && a.status !== 'cancelled')
+  const todayOf = (patientId: number) =>
+    todayList.find((a) => a.patient.id === patientId && a.status !== 'cancelled')
+
+  const nextNo = todayList.reduce((max, a) => Math.max(max, a.queueNo ?? 0), 0) + 1
 
   return (
     <>
@@ -37,97 +93,166 @@ export default function HoSo() {
             <BieuTuong name="search" size={18} />
             <input
               value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value
+                setKeyword(val)
+                if (val.trim().replace(/\s+/g, ' ').length < 2) {
+                  setPatients([])
+                  setSearchError('')
+                }
+              }}
               placeholder="Tìm theo họ tên hoặc số điện thoại bệnh nhân..."
               className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-0"
             />
           </div>
 
+          <HopThongBao tone="error">{searchError}</HopThongBao>
+
           <div className="flex flex-col gap-2.5">
-            {patients.length === 0 && <KhungTrong>Không tìm thấy hồ sơ bệnh nhân.</KhungTrong>}
-            {patients.map((p) => {
-              const visitCount = db.appointments.filter((a) => a.patientId === p.id && a.status === 'done').length + db.pastVisits.filter((v) => v.patientId === p.id).length
-              const t = todayOf(p.id)
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setSelectedId(p.id)}
-                  className={`flex w-full cursor-pointer flex-wrap items-center gap-3.5 rounded-[14px] border px-4 py-3.5 text-left transition ${current?.id === p.id ? 'border-brand bg-[#e8f6f3]' : 'border-transparent bg-soft hover:border-[#cfe2df]'}`}
-                >
-                  <AnhDaiDien letter={chuCaiDau(p.name)} />
-                  <div className="min-w-0 flex-[1_1_180px]">
-                    <div className="font-bold text-ink">{p.name}</div>
-                    <div className="text-[13px] text-muted">SĐT: {p.phone}</div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    {t?.status === 'arrived' ? <NhanTrangThai tone="ok">Đã đến · Số {t.queueNo}</NhanTrangThai>
-                      : t?.status === 'done' ? <NhanTrangThai tone="info">Đã khám xong</NhanTrangThai>
-                      : t?.status === 'booked' ? <NhanTrangThai tone="wait">Đã đặt {t.time}</NhanTrangThai> : null}
-                    <span className="text-[12px] text-muted">Đã khám: {visitCount} lần</span>
-                  </div>
-                </button>
-              )
-            })}
+            {keyword.trim().replace(/\s+/g, ' ').length < 2 ? (
+              <KhungTrong>Nhập ít nhất 2 ký tự (họ tên hoặc số điện thoại) để tìm hồ sơ.</KhungTrong>
+            ) : dangTim ? (
+              <KhungTrong>Đang tìm hồ sơ...</KhungTrong>
+            ) : patients.length === 0 ? (
+              <KhungTrong>Không tìm thấy hồ sơ bệnh nhân.</KhungTrong>
+            ) : (
+              patients.map((p) => {
+                const t = todayOf(p.id)
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedId(p.id)}
+                    className={`flex w-full cursor-pointer flex-wrap items-center gap-3.5 rounded-[14px] border px-4 py-3.5 text-left transition ${current?.id === p.id ? 'border-brand bg-[#e8f6f3]' : 'border-transparent bg-soft hover:border-[#cfe2df]'}`}
+                  >
+                    <AnhDaiDien letter={chuCaiDau(p.fullName)} />
+                    <div className="min-w-0 flex-[1_1_180px]">
+                      <div className="font-bold text-ink">{p.fullName}</div>
+                      <div className="text-[13px] text-muted">SĐT: {p.phone}</div>
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                      {t?.status === 'arrived' ? <NhanTrangThai tone="ok">Đã đến · Số {t.queueNo}</NhanTrangThai>
+                        : t?.status === 'done' ? <NhanTrangThai tone="info">Đã khám xong</NhanTrangThai>
+                        : t?.status === 'booked' ? <NhanTrangThai tone="wait">Đã đặt {t.time}</NhanTrangThai> : null}
+                      <span className="text-[12px] text-muted">{p.hasAccount ? 'Có tài khoản' : 'Khách vãng lai'}</span>
+                    </div>
+                  </button>
+                )
+              })
+            )}
           </div>
         </TheNoiDung>
 
         {/* key={id}: chọn bệnh nhân khác thì form được dựng lại với dữ liệu của người đó */}
-        {current && <PatientEditor key={current.id} patient={current} />}
+        {current && (
+          <PatientEditor
+            key={current.id}
+            patient={current}
+            todayAppt={todayOf(current.id)}
+            doctors={doctors}
+            nextNo={nextNo}
+            onUpdated={async () => {
+              await Promise.all([taiDuLieuChung(), timLai(keyword)])
+            }}
+          />
+        )}
       </div>
     </>
   )
 }
 
-function PatientEditor({ patient }: { patient: Patient }) {
-  const { db, danhSachBacSi: doctors, capNhatBenhNhan: updatePatient, capNhatLuotKham: updateVisitInfo, dangKyVangLai: registerWalkIn } = useClinic()
+function PatientEditor({
+  patient,
+  todayAppt,
+  doctors,
+  nextNo,
+  onUpdated,
+}: {
+  patient: BenhNhanLeTan
+  todayAppt: LichHomNayLeTan | undefined
+  doctors: BacSiBenhNhan[]
+  nextNo: number
+  onUpdated: () => Promise<void>
+}) {
   const navigate = useNavigate()
 
-  const mine = db.appointments.filter((a) => a.patientId === patient.id).sort((a, b) => byDateTime(b, a))
-  const todayAppt = mine.find((a) => a.date === TODAY && a.status !== 'cancelled')
   const todayOpen = todayAppt && (todayAppt.status === 'booked' || todayAppt.status === 'arrived') ? todayAppt : undefined
-  const pastVisits = db.pastVisits.filter((v) => v.patientId === patient.id)
-  const bookable = doctors.filter((d) => d.bookable)
 
-  const [name, setName] = useState(patient.name)
+  const [name, setName] = useState(patient.fullName)
   const [phone, setPhone] = useState(patient.phone)
   const [birthYear, setBirthYear] = useState(patient.birthYear ? String(patient.birthYear) : '')
   const [gender, setGender] = useState<Gender | ''>(patient.gender ?? '')
-  const [doctorId, setDoctorId] = useState(todayOpen?.doctorId ?? mine[0]?.doctorId ?? bookable[0]?.id ?? 0)
+  const [doctorId, setDoctorId] = useState(todayOpen?.doctorId ?? doctors[0]?.id ?? 0)
   const [reason, setReason] = useState(todayOpen?.reason ?? '')
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
 
   // Lưu thông tin hành chính, và bác sĩ/lý do khám của lịch hôm nay nếu có sửa. Trả về true nếu thành công.
-  const save = () => {
+  const save = async (): Promise<boolean> => {
+    setError('')
     setSaved('')
-    let err = updatePatient(patient.id, { name, phone, birthYear: birthYear.trim() ? Number(birthYear) : null, gender: gender || null })
-    if (!err && todayOpen && (todayOpen.doctorId !== doctorId || (todayOpen.reason ?? '') !== reason.trim())) {
-      err = updateVisitInfo(todayOpen.id, doctorId, reason)
+    setSaving(true)
+    try {
+      await suaBenhNhanApi(patient.id, {
+        fullName: name,
+        phone,
+        birthYear: birthYear.trim() ? Number(birthYear) : null,
+        gender: gender || null,
+      })
+
+      const chonBacSiId = doctorId || doctors[0]?.id || 0
+      if (todayOpen && (todayOpen.doctorId !== chonBacSiId || (todayOpen.reason ?? '') !== reason.trim())) {
+        await suaLichKhamApi(todayOpen.id, {
+          doctorId: chonBacSiId,
+          reason: reason.trim() || null,
+        })
+      }
+
+      await onUpdated()
+      return true
+    } catch (err) {
+      setError(layThongBaoLoi(err))
+      return false
+    } finally {
+      setSaving(false)
     }
-    setError(err ?? '')
-    return !err
   }
 
-  const queueAction = () => {
-    if (!save()) return
-    const reply = registerWalkIn({ patientId: patient.id, name, phone, birthYear: null, gender: null, doctorId, reason })
-    if ('error' in reply) {
-      setError(reply.error)
-      return
-    }
-    navigate('/le-tan')
-  }
+  const queueAction = async () => {
+    if (saving) return
+    if (!(await save())) return
 
-  const nextNo = nextQueueNo(db, TODAY)
+    setSaving(true)
+    setError('')
+    try {
+      if (todayOpen?.status === 'booked') {
+        await xacNhanDenApi(todayOpen.id)
+      } else {
+        await dangKyVangLaiApi({
+          fullName: name,
+          phone,
+          birthYear: birthYear.trim() ? Number(birthYear) : null,
+          gender: gender || null,
+          doctorId: doctorId || doctors[0]?.id || 0,
+          reason: reason.trim() || null,
+        })
+      }
+      navigate('/le-tan')
+    } catch (err) {
+      setError(layThongBaoLoi(err))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <TheNoiDung className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 border-[1.5px] border-brand p-5">
       <div className="flex items-center justify-between gap-3 border-b border-line pb-3.5">
         <div className="flex items-center gap-3">
-          <AnhDaiDien letter={chuCaiDau(patient.name)} size={50} />
+          <AnhDaiDien letter={chuCaiDau(patient.fullName)} size={50} />
           <div>
-            <div className="text-[18px] font-extrabold text-ink">{patient.name}</div>
+            <div className="text-[18px] font-extrabold text-ink">{patient.fullName}</div>
             <div className="text-[13px] text-muted">
               Mã hồ sơ: <b>BN-{String(patient.id).padStart(4, '0')}</b>
               {patient.birthYear ? ` · ${nhanGioiTinh(patient.gender) || 'Chưa rõ giới'} · sinh ${patient.birthYear}` : ''}
@@ -160,8 +285,8 @@ function PatientEditor({ patient }: { patient: Patient }) {
         {todayAppt?.status !== 'done' && (
           <>
             <TruongNhap label="Bác sĩ phụ trách khám">
-              <select value={doctorId} onChange={(e) => setDoctorId(Number(e.target.value))} className={lopONhap}>
-                {bookable.map((d) => <option key={d.id} value={d.id}>{d.specialty} - {d.name} ({dinhDangTien(d.price)})</option>)}
+              <select value={doctorId || doctors[0]?.id || 0} onChange={(e) => setDoctorId(Number(e.target.value))} className={lopONhap}>
+                {doctors.map((d) => <option key={d.id} value={d.id}>{d.specialty} - {d.fullName} ({dinhDangTien(d.price)})</option>)}
               </select>
             </TruongNhap>
             <TruongNhap label="Lý do khám / triệu chứng">
@@ -171,13 +296,22 @@ function PatientEditor({ patient }: { patient: Patient }) {
         )}
 
         <div className="flex flex-wrap gap-2.5 pt-1">
-          <Nut size="sm" variant="light" onClick={() => { if (save()) setSaved('Đã lưu hồ sơ.') }}>Lưu cập nhật hồ sơ</Nut>
+          <Nut
+            size="sm"
+            variant="light"
+            disabled={saving}
+            onClick={async () => {
+              if (await save()) setSaved('Đã lưu hồ sơ.')
+            }}
+          >
+            {saving ? 'Đang lưu...' : 'Lưu cập nhật hồ sơ'}
+          </Nut>
           {todayAppt?.status === 'arrived' ? (
             <Nut size="sm" disabled>Đã cấp số #{todayAppt.queueNo} trong hàng chờ</Nut>
           ) : todayAppt?.status === 'done' ? (
             <Nut size="sm" disabled>Hôm nay đã khám xong</Nut>
           ) : (
-            <Nut size="sm" disabled={bookable.length === 0} onClick={queueAction}>
+            <Nut size="sm" disabled={doctors.length === 0 || saving} onClick={queueAction}>
               {todayAppt ? 'Xác nhận đến' : 'Đăng ký khám'} &amp; Cấp số #{nextNo}
             </Nut>
           )}
@@ -185,38 +319,22 @@ function PatientEditor({ patient }: { patient: Patient }) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <div className="text-sm font-bold text-ink">Lịch sử khám tại phòng khám</div>
-        <div className="flex max-h-[260px] flex-col gap-2 overflow-y-auto pr-1">
-          {mine.length + pastVisits.length === 0 && <KhungTrong>Chưa có lần khám nào.</KhungTrong>}
-          {mine.map((v) => {
-            const doc = doctors.find((d) => d.id === v.doctorId)
-            const rx = db.prescriptions.find((r) => r.appointmentId === v.id)
-            return (
-              <div key={v.id} className="rounded-xl bg-soft p-3 text-[13px]">
-                <div className="flex items-center justify-between gap-2 font-bold text-ink">
-                  <span>{v.date} ({v.time}) · {doc?.name}</span>
-                  <NhanTrangThai tone={v.status === 'done' ? 'info' : v.status === 'arrived' ? 'ok' : v.status === 'cancelled' ? 'no' : 'wait'}>
-                    {v.status === 'done' ? 'Đã khám' : v.status === 'arrived' ? `Số #${v.queueNo}` : v.status === 'cancelled' ? 'Đã hủy' : 'Đã đặt'}
-                  </NhanTrangThai>
-                </div>
-                <div className="mt-1 text-muted">Chuyên khoa: {doc?.specialty} · Lý do: {v.symptom || v.reason || 'Chưa ghi'}</div>
-                {v.diagnosis && <div className="mt-0.5 font-semibold text-brand">Chẩn đoán: {v.diagnosis}</div>}
-                {rx && rx.lines.length > 0 && <div className="mt-0.5 text-ink">Đơn thuốc: {rx.lines.map((l) => chuDongThuoc(l, db.medicines)).join(', ')}</div>}
-              </div>
-            )
-          })}
-          {pastVisits.map((v) => (
-            <div key={`past-${v.id}`} className="rounded-xl bg-soft p-3 text-[13px]">
-              <div className="flex items-center justify-between gap-2 font-bold text-ink">
-                <span>{v.date} · {v.doctorName}</span>
-                <NhanTrangThai tone="info">Đã khám</NhanTrangThai>
-              </div>
-              <div className="mt-1 text-muted">Chuyên khoa: {v.specialty}</div>
-              <div className="mt-0.5 font-semibold text-brand">Chẩn đoán: {v.diagnosis}</div>
-              {v.medicines.length > 0 && <div className="mt-0.5 text-ink">Đơn thuốc: {v.medicines.join(', ')}</div>}
+        <div className="text-sm font-bold text-ink">Lịch khám hôm nay</div>
+        {todayAppt ? (
+          <div className="rounded-xl bg-soft p-3 text-[13px]">
+            <div className="flex items-center justify-between gap-2 font-bold text-ink">
+              <span>Hẹn {todayAppt.time} · {todayAppt.doctorName}</span>
+              <NhanTrangThai tone={todayAppt.status === 'done' ? 'info' : todayAppt.status === 'arrived' ? 'ok' : 'wait'}>
+                {todayAppt.status === 'done' ? 'Đã khám' : todayAppt.status === 'arrived' ? `Số #${todayAppt.queueNo}` : 'Đã đặt'}
+              </NhanTrangThai>
             </div>
-          ))}
-        </div>
+            <div className="mt-1 text-muted">
+              Chuyên khoa: {todayAppt.specialty} · Lý do: {todayAppt.reason || 'Chưa ghi'}
+            </div>
+          </div>
+        ) : (
+          <KhungTrong>Hôm nay bệnh nhân chưa có lịch khám.</KhungTrong>
+        )}
       </div>
     </TheNoiDung>
   )

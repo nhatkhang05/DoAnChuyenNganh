@@ -13,6 +13,7 @@ import {
 import { layThongBaoLoi } from '../../api/client'
 import { HopThongBao } from '../../components/bieu-mau'
 import BieuTuong, { type TenBieuTuong } from '../../components/BieuTuong'
+import { KhungTheBacSi } from '../../components/HoSoBacSi'
 import { KhungTrong, NhanTrangThai, NutLienKet, NutLoc, TheNoiDung } from '../../components/thanh-phan-chung'
 import { chuCaiDau, dinhDangTien, nhanNgay, nhanThang } from '../../lib/dinh-dang'
 import { cacNgayTrongKhoang, soSanhNgay } from '../../lib/ngay-thang'
@@ -191,20 +192,31 @@ export default function TrangChu() {
           <KhungTrong>Đang tải danh sách bác sĩ...</KhungTrong>
         ) : (
           <div className="flex flex-wrap gap-[18px]">
-            {shown.map((d, i) => (
-              <TheNoiDung key={d.id} className="flex max-w-[380px] flex-[1_1_250px] flex-col gap-3.5 p-[22px]">
-                <div className="flex items-center gap-3.5">
-                  <div className={`flex size-[62px] items-center justify-center rounded-full bg-gradient-to-br ${gradients[i % gradients.length]} text-2xl font-extrabold text-white`}>{chuCaiDau(d.fullName)}</div>
-                  <div>
-                    <div className="text-[17px] font-extrabold">{d.fullName}</div>
-                    <NhanTrangThai tone="info" className="mt-1">{d.specialty}</NhanTrangThai>
-                  </div>
-                </div>
-                <div className="flex justify-between text-sm"><span className="text-muted">Giờ trống gần nhất</span><b>{gioTrongMap[d.id] ?? 'Hết chỗ'}</b></div>
-                <div className="flex justify-between text-sm"><span className="text-muted">Tiền khám</span><b>{dinhDangTien(d.price)}</b></div>
-                <NutLienKet to={`/benh-nhan/dat-lich?bacsi=${d.id}`} className="mt-auto">Đặt lịch với bác sĩ</NutLienKet>
-              </TheNoiDung>
-            ))}
+            {shown.map((d, i) => {
+              const mauAnh = gradients[i % gradients.length]
+              return (
+                <KhungTheBacSi
+                  key={d.id}
+                  bacSi={d}
+                  mauAnh={mauAnh}
+                  className="shadow-card flex max-w-[380px] flex-[1_1_250px] flex-col gap-3.5 rounded-[18px] bg-white p-[22px]"
+                  nutMoClassName="flex cursor-pointer items-center gap-3.5 rounded-xl border-0 bg-transparent p-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"
+                  phanDau={
+                    <>
+                      <div className={`flex size-[62px] flex-none items-center justify-center rounded-full bg-gradient-to-br ${mauAnh} text-2xl font-extrabold text-white`}>{chuCaiDau(d.fullName)}</div>
+                      <div>
+                        <div className="text-[17px] font-extrabold text-ink">{d.fullName}</div>
+                        <NhanTrangThai tone="info" className="mt-1">{d.specialty}</NhanTrangThai>
+                      </div>
+                    </>
+                  }
+                >
+                  <div className="flex justify-between text-sm"><span className="text-muted">Giờ trống gần nhất</span><b>{gioTrongMap[d.id] ?? 'Hết chỗ'}</b></div>
+                  <div className="flex justify-between text-sm"><span className="text-muted">Tiền khám</span><b>{dinhDangTien(d.price)}</b></div>
+                  <NutLienKet to={`/benh-nhan/dat-lich?bacsi=${d.id}`} className="mt-auto">Đặt lịch với bác sĩ</NutLienKet>
+                </KhungTheBacSi>
+              )
+            })}
             {shown.length === 0 && <div className="text-sm text-muted">Không tìm thấy bác sĩ phù hợp.</div>}
           </div>
         )}

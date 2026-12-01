@@ -1,23 +1,31 @@
-import { useState } from 'react'
-import { TruongNhap, lopONhap, HopThongBao } from '../../components/bieu-mau'
+import { useEffect, useState } from 'react'
+import { layDanhSachBacSi, type BacSiBenhNhan } from '../../api/benh-nhan'
+import { layThongBaoLoi } from '../../api/client'
+import {
+  dangKyVangLaiApi,
+  layLichHomNay,
+  xacNhanDenApi,
+  type LichHomNayLeTan,
+} from '../../api/le-tan'
+import { HopThongBao, lopONhap, TruongNhap } from '../../components/bieu-mau'
 import BieuTuong from '../../components/BieuTuong'
-import { AnhDaiDien, Nut, TheNoiDung, NutLoc, KhungTrong, TieuDeTrang, NhanTrangThai } from '../../components/thanh-phan-chung'
-import { TODAY } from '../../config'
+import { AnhDaiDien, KhungTrong, NhanTrangThai, Nut, NutLoc, TheNoiDung, TieuDeTrang } from '../../components/thanh-phan-chung'
 import { chuCaiDau } from '../../lib/dinh-dang'
-import { byDateTime, findPatient, nextQueueNo } from '../../store/selectors'
-import { useClinic } from '../../store/useClinic'
 import type { Gender } from '../../types'
 
 type Tab = 'all' | 'wait' | 'in'
 
 export default function LichHomNay() {
-  const { db, danhSachBacSi: doctors, xacNhanDaDen: confirmArrival, dangKyVangLai: registerWalkIn } = useClinic()
   const [tab, setTab] = useState<Tab>('all')
   const [showForm, setShowForm] = useState(false)
+  const [dangTai, setDangTai] = useState(true)
+  const [appointments, setAppointments] = useState<LichHomNayLeTan[]>([])
+  const [doctors, setDoctors] = useState<BacSiBenhNhan[]>([])
+  const [confirmingId, setConfirmingId] = useState<number | null>(null)
+  const [submittingWalkIn, setSubmittingWalkIn] = useState(false)
   const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
 
   // Form đăng ký khám vãng lai
-  const bookable = doctors.filter((d) => d.bookable)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [birthYear, setBirthYear] = useState('')
@@ -25,38 +33,97 @@ export default function LichHomNay() {
   const [doctorId, setDoctorId] = useState(0)
   const [reason, setReason] = useState('')
 
-  const today = db.appointments.filter((a) => a.date === TODAY).sort(byDateTime)
-  const arrived = today.filter((a) => a.status === 'arrived' || a.status === 'done')
-  const waiting = today.filter((a) => a.status === 'booked')
-  const nextNo = nextQueueNo(db, TODAY)
+  const taiLich = async () => {
+    const ds = await layLichHomNay()
+    setAppointments(ds)
+  }
 
-  const rows = today.filter((a) => tab === 'all' || (tab === 'wait' && a.status === 'booked') || (tab === 'in' && (a.status === 'arrived' || a.status === 'done')))
-  const queue = today.filter((a) => a.status === 'arrived').sort((x, y) => (x.queueNo ?? 0) - (y.queueNo ?? 0))
+  useEffect(() => {
+    let huy = false
+
+    async function taiBanDau() {
+      setDangTai(true)
+      try {
+        const [dsLich, dsBacSi] = await Promise.all([layLichHomNay(), layDanhSachBacSi()])
+        if (huy) return
+        setAppointments(dsLich)
+        setDoctors(dsBacSi)
+      } catch (err) {
+        if (!huy) setMessage({ tone: 'error', text: layThongBaoLoi(err) })
+      } finally {
+        if (!huy) setDangTai(false)
+      }
+    }
+
+    taiBanDau()
+    return () => {
+      huy = true
+    }
+  }, [])
+
+  const arrived = appointments.filter((a) => a.status === 'arrived' || a.status === 'done')
+  const waiting = appointments.filter((a) => a.status === 'booked')
+  const nextNo = appointments.reduce((max, a) => Math.max(max, a.queueNo ?? 0), 0) + 1
+
+  const rows = appointments.filter(
+    (a) =>
+      tab === 'all' ||
+      (tab === 'wait' && a.status === 'booked') ||
+      (tab === 'in' && (a.status === 'arrived' || a.status === 'done')),
+  )
+  const queue = appointments
+    .filter((a) => a.status === 'arrived')
+    .sort((x, y) => (x.queueNo ?? 0) - (y.queueNo ?? 0))
 
   const cards = [
-    { label: 'Lịch hẹn hôm nay', value: String(today.filter((a) => a.status !== 'cancelled').length), bg: '#e0f3f0', fg: '#07685f' },
+    { label: 'Lịch hẹn hôm nay', value: String(appointments.filter((a) => a.status !== 'cancelled').length), bg: '#e0f3f0', fg: '#07685f' },
     { label: 'Bệnh nhân đã đến', value: String(arrived.length), bg: '#dcf4e8', fg: '#116a40' },
     { label: 'Còn chờ đến', value: String(waiting.length), bg: '#fdf0d5', fg: '#7a4d00' },
     { label: 'Số thứ tự kế tiếp', value: '#' + nextNo, bg: '#e0eefa', fg: '#1b4d78' },
   ]
 
-  const confirm = (appointmentId: number, patientName: string) => {
-    const reply = confirmArrival(appointmentId)
-    setMessage('error' in reply ? { tone: 'error', text: reply.error } : { tone: 'success', text: `Đã cấp số #${reply.value} cho ${patientName}.` })
+  const confirm = async (appointmentId: number, patientName: string) => {
+    setConfirmingId(appointmentId)
+    setMessage(null)
+    try {
+      const kq = await xacNhanDenApi(appointmentId)
+      await taiLich()
+      setMessage({ tone: 'success', text: `Đã cấp số #${kq.queueNo} cho ${patientName}.` })
+    } catch (err) {
+      setMessage({ tone: 'error', text: layThongBaoLoi(err) })
+    } finally {
+      setConfirmingId(null)
+    }
   }
 
-  const submitWalkIn = () => {
-    const reply = registerWalkIn({
-      name, phone, doctorId: doctorId || bookable[0]?.id || 0, reason,
-      birthYear: birthYear.trim() ? Number(birthYear) : null,
-      gender: gender || null,
-    })
-    if ('error' in reply) {
-      setMessage({ tone: 'error', text: reply.error })
-      return
+  const submitWalkIn = async () => {
+    const chonBacSiId = doctorId || doctors[0]?.id || 0
+    if (!chonBacSiId || submittingWalkIn) return
+
+    setSubmittingWalkIn(true)
+    setMessage(null)
+    try {
+      const kq = await dangKyVangLaiApi({
+        fullName: name,
+        phone,
+        birthYear: birthYear.trim() ? Number(birthYear) : null,
+        gender: gender || null,
+        doctorId: chonBacSiId,
+        reason: reason.trim() || null,
+      })
+      await taiLich()
+      setMessage({ tone: 'success', text: `Đã cấp số #${kq.queueNo} cho ${name.trim()}.` })
+      setName('')
+      setPhone('')
+      setBirthYear('')
+      setGender('')
+      setReason('')
+      setShowForm(false)
+    } catch (err) {
+      setMessage({ tone: 'error', text: layThongBaoLoi(err) })
+    } finally {
+      setSubmittingWalkIn(false)
     }
-    setMessage({ tone: 'success', text: `Đã cấp số #${reply.value} cho ${name.trim()}.` })
-    setName(''); setPhone(''); setBirthYear(''); setGender(''); setReason(''); setShowForm(false)
   }
 
   return (
@@ -84,15 +151,17 @@ export default function LichHomNay() {
           <div className="flex flex-wrap items-end gap-3.5">
             <div className="min-w-[220px] flex-[1_1_220px]">
               <TruongNhap label="Bác sĩ khám">
-                <select value={doctorId || bookable[0]?.id || 0} onChange={(e) => setDoctorId(Number(e.target.value))} className={lopONhap}>
-                  {bookable.map((d) => <option key={d.id} value={d.id}>{d.name} – {d.specialty}</option>)}
+                <select value={doctorId || doctors[0]?.id || 0} onChange={(e) => setDoctorId(Number(e.target.value))} className={lopONhap}>
+                  {doctors.map((d) => <option key={d.id} value={d.id}>{d.fullName} – {d.specialty}</option>)}
                 </select>
               </TruongNhap>
             </div>
             <div className="min-w-[220px] flex-[2_1_260px]">
               <TruongNhap label="Lý do khám (không bắt buộc)"><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={255} className={lopONhap} /></TruongNhap>
             </div>
-            <Nut disabled={bookable.length === 0} onClick={submitWalkIn}>Cấp số #{nextNo}</Nut>
+            <Nut disabled={doctors.length === 0 || submittingWalkIn} onClick={submitWalkIn}>
+              {submittingWalkIn ? 'Đang xử lý...' : `Cấp số #${nextNo}`}
+            </Nut>
           </div>
         </TheNoiDung>
       )}
@@ -114,29 +183,49 @@ export default function LichHomNay() {
             <NutLoc active={tab === 'in'} onClick={() => setTab('in')}>Đã đến</NutLoc>
           </div>
           <div className="flex flex-col gap-2.5">
-            {rows.length === 0 && <KhungTrong>Không có lịch nào.</KhungTrong>}
-            {rows.map((a) => {
-              const d = doctors.find((x) => x.id === a.doctorId)
-              const p = findPatient(db, a.patientId)
-              const here = a.status === 'arrived' || a.status === 'done'
-              return (
-                <div key={a.id} className={`flex flex-wrap items-center gap-3.5 rounded-[14px] border px-4 py-3.5 ${here ? 'border-[#cdeadf] bg-[#f4fbf8]' : 'border-line bg-white'}`}>
-                  <div className="w-[70px] text-[17px] font-bold text-[#07685f]">{a.time}</div>
-                  <AnhDaiDien letter={chuCaiDau(p?.name ?? '?')} />
-                  <div className="min-w-0 flex-[1_1_180px]">
-                    <div className="flex items-center gap-2 text-[15.5px] font-bold">{p?.name}{a.walkIn && <NhanTrangThai tone="gray">Vãng lai</NhanTrangThai>}</div>
-                    <div className="text-[13.5px] text-muted">{d?.name} · {d?.specialty} · {p?.phone}</div>
-                  </div>
-                  {a.status === 'cancelled' ? <NhanTrangThai tone="no">Đã hủy</NhanTrangThai>
-                    : a.status === 'done' ? <NhanTrangThai tone="gray">Đã khám xong</NhanTrangThai>
-                    : here ? <NhanTrangThai tone="ok">Đã đến · số {a.queueNo}</NhanTrangThai>
-                    : <NhanTrangThai tone="wait">Đã đặt</NhanTrangThai>}
-                  <Nut size="sm" disabled={a.status !== 'booked'} onClick={() => confirm(a.id, p?.name ?? '')}>
-                    {a.status === 'booked' ? 'Xác nhận đến' : a.status === 'cancelled' ? 'Đã hủy' : 'Đã cấp số'}
-                  </Nut>
-                </div>
-              )
-            })}
+            {dangTai ? (
+              <KhungTrong>Đang tải danh sách...</KhungTrong>
+            ) : (
+              <>
+                {rows.length === 0 && <KhungTrong>Không có lịch nào.</KhungTrong>}
+                {rows.map((a) => {
+                  const here = a.status === 'arrived' || a.status === 'done'
+                  return (
+                    <div key={a.id} className={`flex flex-wrap items-center gap-3.5 rounded-[14px] border px-4 py-3.5 ${here ? 'border-[#cdeadf] bg-[#f4fbf8]' : 'border-line bg-white'}`}>
+                      <div className="w-[70px] text-[17px] font-bold text-[#07685f]">{a.time}</div>
+                      <AnhDaiDien letter={chuCaiDau(a.patient.fullName || '?')} />
+                      <div className="min-w-0 flex-[1_1_180px]">
+                        <div className="flex items-center gap-2 text-[15.5px] font-bold">
+                          {a.patient.fullName}
+                          {a.walkIn && <NhanTrangThai tone="gray">Vãng lai</NhanTrangThai>}
+                        </div>
+                        <div className="text-[13.5px] text-muted">
+                          {a.doctorName} · {a.specialty} · {a.patient.phone}
+                          {a.arrivedAt ? ` · đến ${a.arrivedAt}` : ''}
+                        </div>
+                      </div>
+                      {a.status === 'cancelled' ? <NhanTrangThai tone="no">{a.khongDen ? 'Không đến' : 'Đã hủy'}</NhanTrangThai>
+                        : a.status === 'done' ? <NhanTrangThai tone="gray">Đã khám xong</NhanTrangThai>
+                        : here ? <NhanTrangThai tone="ok">Đã đến · số {a.queueNo}</NhanTrangThai>
+                        : <NhanTrangThai tone="wait">Đã đặt</NhanTrangThai>}
+                      <Nut
+                        size="sm"
+                        disabled={a.status !== 'booked' || confirmingId === a.id}
+                        onClick={() => confirm(a.id, a.patient.fullName)}
+                      >
+                        {confirmingId === a.id
+                          ? 'Đang cấp số...'
+                          : a.status === 'booked'
+                            ? 'Xác nhận đến'
+                            : a.status === 'cancelled'
+                              ? 'Đã hủy'
+                              : 'Đã cấp số'}
+                      </Nut>
+                    </div>
+                  )
+                })}
+              </>
+            )}
           </div>
         </TheNoiDung>
 
@@ -149,8 +238,8 @@ export default function LichHomNay() {
             <div key={q.id} className="flex items-center gap-3.5 rounded-[14px] bg-deep-2 px-3.5 py-3">
               <div className="flex size-[46px] items-center justify-center rounded-[13px] bg-mint text-xl font-extrabold text-deep">{q.queueNo}</div>
               <div className="min-w-0">
-                <div className="font-semibold">{findPatient(db, q.patientId)?.name}</div>
-                <div className="text-[13px] text-[#a9d3ce]">{doctors.find((d) => d.id === q.doctorId)?.name}</div>
+                <div className="font-semibold">{q.patient.fullName}</div>
+                <div className="text-[13px] text-[#a9d3ce]">{q.doctorName}</div>
               </div>
             </div>
           ))}
