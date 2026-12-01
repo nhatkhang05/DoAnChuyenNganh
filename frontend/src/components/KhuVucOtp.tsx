@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
+import { layThongBaoLoi, LoiApi } from '../api/client'
+import { mucDichOtpSangApi } from '../api/chuyen-doi'
+import { guiOtpApi } from '../api/xac-thuc'
 import { OTP_CONFIG } from '../config'
-import { useClinic } from '../store/useClinic'
+import { DEMO_TOOLS } from '../env'
+import { laEmailHopLe } from '../lib/kiem-tra'
 import type { OtpPurpose } from '../types'
 import { TruongNhap, lopONhap, HopThongBao } from './bieu-mau'
 import NhapOtp from './NhapOtp'
@@ -18,9 +22,8 @@ interface Props {
 
 // Khối "nhập Gmail -> gửi mã -> nhập mã", dùng chung cho đăng ký và quên mật khẩu.
 export default function KhuVucOtp({ purpose, email, onEmailChange, code, onCodeChange, locked = false, emailLabel, onError }: Props) {
-  const { guiOtp } = useClinic()
   const [sentTo, setSentTo] = useState<string | null>(null) // Gmail đã gửi mã tới
-  const [demoCode, setDemoCode] = useState('') // bản chạy thử chưa gửi mail thật nên hiện mã ra màn hình
+  const [dangGui, setDangGui] = useState(false)
   const [resendAt, setResendAt] = useState(0)
   const [now, setNow] = useState(() => Date.now())
 
@@ -35,22 +38,37 @@ export default function KhuVucOtp({ purpose, email, onEmailChange, code, onCodeC
   const changeEmail = (value: string) => {
     onEmailChange(value)
     setSentTo(null) // đổi Gmail thì mã đã gửi không còn đúng chỗ
-    setDemoCode('')
     onCodeChange('')
   }
 
-  const send = () => {
+  const send = async () => {
+    if (dangGui || waitSeconds > 0) return
     onError('')
-    const reply = guiOtp(email, purpose)
-    if ('error' in reply) {
-      onError(reply.error)
+    if (!laEmailHopLe(email)) {
+      onError('Địa chỉ Gmail chưa đúng định dạng.')
       return
     }
-    setSentTo(email.trim().toLowerCase())
-    setDemoCode(reply.value)
-    setNow(Date.now())
-    setResendAt(Date.now() + OTP_CONFIG.resendMs)
-    onCodeChange('')
+    setDangGui(true)
+    try {
+      const emailChuan = email.trim().toLowerCase()
+      await guiOtpApi(emailChuan, mucDichOtpSangApi(purpose))
+      setSentTo(emailChuan)
+      setNow(Date.now())
+      setResendAt(Date.now() + OTP_CONFIG.resendMs)
+      onCodeChange('')
+    } catch (err) {
+      const msg = layThongBaoLoi(err)
+      if (err instanceof LoiApi && err.status === 429) {
+        const m = msg.match(/(\d+)\s*giây/)
+        if (m) {
+          setNow(Date.now())
+          setResendAt(Date.now() + Number(m[1]) * 1000)
+        }
+      }
+      onError(msg)
+    } finally {
+      setDangGui(false)
+    }
   }
 
   return (
@@ -61,7 +79,7 @@ export default function KhuVucOtp({ purpose, email, onEmailChange, code, onCodeC
             type="email"
             value={email}
             onChange={(e) => changeEmail(e.target.value)}
-            disabled={locked}
+            disabled={locked || dangGui}
             placeholder="ten.ban@gmail.com"
             className={`${lopONhap} flex-1 font-semibold`}
           />
@@ -69,10 +87,10 @@ export default function KhuVucOtp({ purpose, email, onEmailChange, code, onCodeC
             <button
               type="button"
               onClick={send}
-              disabled={waitSeconds > 0}
+              disabled={dangGui || waitSeconds > 0}
               className="min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border border-brand bg-[#e8f6f3] px-3.5 text-[13px] font-bold text-brand disabled:cursor-not-allowed disabled:border-[#d6e0de] disabled:bg-[#eceff0] disabled:text-[#6a807d]"
             >
-              {waitSeconds > 0 ? `Gửi lại (${waitSeconds}s)` : sentTo ? 'Gửi lại mã' : 'Gửi mã OTP'}
+              {dangGui ? 'Đang gửi...' : waitSeconds > 0 ? `Gửi lại (${waitSeconds}s)` : sentTo ? 'Gửi lại mã' : 'Gửi mã OTP'}
             </button>
           )}
         </div>
@@ -81,9 +99,9 @@ export default function KhuVucOtp({ purpose, email, onEmailChange, code, onCodeC
       {sentTo && !locked && (
         <HopThongBao tone="success">
           ✉ Đã gửi mã OTP {OTP_CONFIG.length} số tới {sentTo}.
-          {demoCode && (
+          {DEMO_TOOLS && (
             <span className="mt-1 block text-[12.5px] font-normal">
-              Bản chạy thử chưa gửi mail thật. Mã của bạn là <b className="tracking-widest">{demoCode}</b>
+              Mã đã được gửi. Hãy xem trong cửa sổ chạy backend.
             </span>
           )}
         </HopThongBao>

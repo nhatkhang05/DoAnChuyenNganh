@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { useClinic } from '../store/useClinic'
+import { useSession } from '../phien/useSession'
 import { chuCaiDau } from '../lib/dinh-dang'
 import BieuTuong, { type TenBieuTuong } from './BieuTuong'
 
@@ -10,7 +10,7 @@ const items: { to: string; icon: TenBieuTuong; label: string; end?: boolean }[] 
 ]
 
 export default function BoCucBenhNhan() {
-  const { nguoiDung: user, dangXuat: logout } = useClinic()
+  const { user, logout } = useSession()
   const navigate = useNavigate()
   if (!user) return null
   return (

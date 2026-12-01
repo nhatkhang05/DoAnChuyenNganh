@@ -21,7 +21,7 @@ Mỗi lần chỉ giao **1 bước**, gõ `@docs/prompts/<tên file>` rồi gử
 ## Trước khi bắt đầu
 1. Cài MySQL 8 (hoặc Wampserver). Database mới: chạy `database/schema.sql` (phpMyAdmin → Import) – file này **xóa và tạo lại** database tên `phong_kham` với 14 bảng. Muốn tên khác thì đổi 3 chỗ `phong_kham` ở đầu file.
    **Database đã tạo sẵn từ file schema cũ:** đừng chạy `schema.sql`. Chọn database của bạn trong phpMyAdmin → Import `database/migration-01-lich-lam-viec.sql` (1 lần) để thêm cột mới.
-2. Nạp dữ liệu mẫu: chọn database → Import `database/seed-demo.sql` (1 lần; tài khoản mẫu mật khẩu `123456`, 6 bác sĩ có hồ sơ, ca làm việc 14 ngày kể từ hôm nay). Muốn nạp lại thì xóa dữ liệu hoặc tạo lại database rồi chạy lại.
+2. Nạp dữ liệu mẫu: chọn database → Import `database/seed-demo.sql` (1 lần; tài khoản mẫu mật khẩu `123456`, 6 bác sĩ có hồ sơ, ca làm việc theo tuần; tuần sau mở đặt vào Chủ nhật, thứ 5 và thứ 6 là lúc bác sĩ báo nghỉ, quản trị chốt lịch). Muốn nạp lại thì xóa dữ liệu hoặc tạo lại database rồi chạy lại.
 3. Trong `backend/.env` điền đúng DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD, DB_DATABASE (đúng tên database bạn đang dùng). Tùy chọn khi demo ngoài giờ làm việc: `GIO_GIA_LAP=2026-11-24T09:15:00`.
 4. Copy `backend-mau/src/dung-chung/quy-tac-lich.ts` vào `backend/src/dung-chung/` và `backend-mau/test/quy-tac-lich.spec.ts` vào `backend/test/` (các hàm luật lịch khám đã viết sẵn, có 16 test). Chạy test của backend, phải thấy 16 test mới đều qua.
 5. Đừng nén `node_modules`, `dist`, `*.tsbuildinfo`. Đừng đưa file `.env` thật lên GitHub.

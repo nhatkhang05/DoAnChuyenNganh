@@ -11,32 +11,21 @@ import { BenhNhan } from '../benh-nhan/benh-nhan.entity.js';
 import { BacSi } from '../bac-si/bac-si.entity.js';
 import { LichLamViec, TrangThaiCa } from '../lich-lam-viec/lich-lam-viec.entity.js';
 import { TrangThaiTaiKhoan } from '../tai-khoan/tai-khoan.entity.js';
+import { TrangThaiDonThuoc } from '../don-thuoc/don-thuoc.entity.js';
+import { TrangThaiHoaDon } from '../hoa-don/hoa-don.entity.js';
+import { suyRaTrangThaiDon } from '../dung-chung/quy-tac-don-thuoc.js';
 import {
   chuanHoaGio,
   gioSangPhut,
   khungConDatDuoc,
+  laNgayHopLe,
+  ngayDatToiDa,
   sinhKhungGio,
   SO_PHUT_DAT_TRUOC_TOI_THIEU,
   SUC_CHUA_KHUNG,
 } from '../dung-chung/quy-tac-lich.js';
 import { ThoiGianService } from '../dung-chung/thoi-gian.service.js';
 import { DatLichDto } from './lich-hen.dto.js';
-
-const SO_NGAY_DAT_TOI_DA = 14;
-
-function laNgayHopLe(ngay: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ngay)) return false;
-  const [nam, thang, ng] = ngay.split('-').map(Number);
-  const dt = new Date(nam, thang - 1, ng);
-  return dt.getFullYear() === nam && dt.getMonth() === thang - 1 && dt.getDate() === ng;
-}
-
-function dinhDangNgayLocal(d: Date): string {
-  const nam = d.getFullYear();
-  const thang = String(d.getMonth() + 1).padStart(2, '0');
-  const ngay = String(d.getDate()).padStart(2, '0');
-  return `${nam}-${thang}-${ngay}`;
-}
 
 @Injectable()
 export class LichHenService {
@@ -48,6 +37,80 @@ export class LichHenService {
     private readonly thoiGian: ThoiGianService,
     private readonly dataSource: DataSource,
   ) { }
+
+  // ---- Lấy khoảng ngày đang mở đặt lịch ----
+  layCuaSoDatLich() {
+    const today = this.thoiGian.homNay();
+    return {
+      today,
+      lastBookableDate: ngayDatToiDa(today),
+    };
+  }
+
+  // ---- Lịch sử đã khám của bệnh nhân (GET /appointments/history) ----
+  async layLichSuKham(taiKhoanId: number) {
+    const benhNhan = await this.repoBenhNhan.findOneBy({ taiKhoanId });
+    if (!benhNhan) return [];
+
+    const danhSach = await this.repoLichHen.find({
+      where: { benhNhanId: benhNhan.id, trangThai: TrangThaiLichHen.DA_KHAM },
+      relations: {
+        bacSi: {
+          taiKhoan: true,
+          chuyenKhoa: true,
+        },
+        phieuKham: {
+          donThuoc: {
+            danhSachChiTiet: {
+              thuoc: true,
+            },
+          },
+          hoaDon: true,
+        },
+      },
+      order: { ngayKham: 'DESC', gioKham: 'DESC', id: 'DESC' },
+    });
+
+    return danhSach.map((lh) => {
+      const pk = lh.phieuKham;
+      const dt = pk?.donThuoc ?? null;
+      const hd = pk?.hoaDon ?? null;
+      const paid = hd?.trangThai === TrangThaiHoaDon.DA_THANH_TOAN;
+      const prescriptionStatus = dt ? suyRaTrangThaiDon(dt.trangThai, paid) : null;
+      const visitFee = Number(hd?.tienKham ?? 0);
+      const drugFee =
+        dt === null
+          ? 0
+          : dt.trangThai === TrangThaiDonThuoc.CHO_XU_LY
+            ? null
+            : Number(hd?.tienThuoc ?? dt.tongTienThuoc);
+      const total = drugFee === null ? null : visitFee + drugFee;
+
+      return {
+        id: lh.id,
+        date: lh.ngayKham,
+        time: chuanHoaGio(lh.gioKham),
+        doctorName: lh.bacSi?.taiKhoan?.hoTen ?? '',
+        specialty: lh.bacSi?.chuyenKhoa?.tenChuyenKhoa ?? '',
+        symptom: pk?.trieuChung ?? '',
+        diagnosis: pk?.chanDoan ?? '',
+        recheckDate: pk?.ngayTaiKham ?? null,
+        lines: (dt?.danhSachChiTiet ?? []).map((ct) => ({
+          name: ct.thuoc?.tenThuoc ?? '',
+          unit: ct.thuoc?.donVi ?? '',
+          qty: Number(ct.soLuong),
+          usage: ct.cachDung,
+        })),
+        prescriptionStatus,
+        visitFee,
+        drugFee,
+        total,
+        paid,
+        method: paid ? ('cash' as const) : null,
+        paidAt: hd?.ngayThanhToan ?? null,
+      };
+    });
+  }
 
   // ---- Lấy lịch của bệnh nhân đang đăng nhập ----
   async layLichCuaToi(taiKhoanId: number) {
@@ -75,8 +138,15 @@ export class LichHenService {
 
     return danhSach.map((lh) => {
       const pk = lh.phieuKham;
-      const dt = pk?.donThuoc;
-      const hd = pk?.hoaDon;
+      const dt = pk?.donThuoc ?? null;
+      const hd = pk?.hoaDon ?? null;
+      const paid = hd?.trangThai === TrangThaiHoaDon.DA_THANH_TOAN;
+      const drugFee =
+        dt === null
+          ? 0
+          : dt.trangThai === TrangThaiDonThuoc.CHO_XU_LY
+            ? null
+            : Number(hd?.tienThuoc ?? dt.tongTienThuoc);
 
       return {
         id: lh.id,
@@ -101,14 +171,14 @@ export class LichHenService {
         prescription: dt
           ? {
             id: dt.id,
-            status: dt.trangThai,
-            totalFee: dt.tongTienThuoc,
+            status: suyRaTrangThaiDon(dt.trangThai, paid),
+            totalFee: Number(dt.tongTienThuoc),
             items: (dt.danhSachChiTiet ?? []).map((ct) => ({
               medicineId: ct.thuocId,
               name: ct.thuoc?.tenThuoc ?? '',
               unit: ct.thuoc?.donVi ?? '',
-              qty: ct.soLuong,
-              unitPrice: ct.donGia,
+              qty: Number(ct.soLuong),
+              unitPrice: Number(ct.donGia),
               usage: ct.cachDung,
             })),
           }
@@ -117,9 +187,9 @@ export class LichHenService {
           ? {
             id: hd.id,
             status: hd.trangThai,
-            visitFee: hd.tienKham,
-            drugFee: hd.tienThuoc,
-            totalFee: hd.tongTien,
+            visitFee: Number(hd.tienKham),
+            drugFee,
+            totalFee: drugFee === null ? null : Number(hd.tongTien),
             method: hd.hinhThucThanhToan,
             paidAt: hd.ngayThanhToan,
           }
@@ -146,11 +216,8 @@ export class LichHenService {
     if (date < homNay) {
       throw new BadRequestException('Không thể đặt lịch trong quá khứ.');
     }
-    const ngayToiDa = new Date(bayGio);
-    ngayToiDa.setDate(ngayToiDa.getDate() + SO_NGAY_DAT_TOI_DA);
-    const chuoiToiDa = dinhDangNgayLocal(ngayToiDa);
-    if (date > chuoiToiDa) {
-      throw new BadRequestException(`Chỉ được đặt lịch trong vòng ${SO_NGAY_DAT_TOI_DA} ngày tới.`);
+    if (date > ngayDatToiDa(homNay)) {
+      throw new BadRequestException('Lịch tuần sau sẽ mở đặt vào Chủ nhật. Vui lòng chọn ngày sớm hơn.');
     }
 
     const cacCa = await this.repoLichLamViec.find({
@@ -205,6 +272,9 @@ export class LichHenService {
     if (lichCu.trangThai !== TrangThaiLichHen.DA_DAT) {
       throw new BadRequestException('Chỉ đổi được lịch đang ở trạng thái "Đã đặt".');
     }
+    if (lichCu.ngayKham < homNay) {
+      throw new BadRequestException('Lịch hẹn này đã qua ngày, không thể đổi.');
+    }
 
     const gioMoiChuan = /^\d{2}:\d{2}(:\d{2})?$/.test(dto.time) ? chuanHoaGio(dto.time) : dto.time;
     if (
@@ -227,6 +297,22 @@ export class LichHenService {
     lichId?: number,
   ) {
     return this.dataSource.transaction(async (em) => {
+      // Luôn khóa dòng bác sĩ TRƯỚC rồi mới đọc/khóa lịch cũ để tránh deadlock với baoNghiCa
+      await em.findOne(BacSi, {
+        where: { id: dto.doctorId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      // Kiểm tra lại trong transaction đề phòng quản trị viên vừa khóa bác sĩ
+      const bacSiTrongTx = await em.findOne(BacSi, {
+        where: { id: dto.doctorId },
+        relations: { taiKhoan: true },
+      });
+      if (!bacSiTrongTx) throw new NotFoundException('Không tìm thấy bác sĩ này.');
+      if (bacSiTrongTx.taiKhoan?.trangThai === TrangThaiTaiKhoan.LOCKED) {
+        throw new BadRequestException('Bác sĩ này hiện không nhận lịch. Vui lòng chọn bác sĩ khác.');
+      }
+
       let lichCu: LichHen | null = null;
       if (lichId !== undefined) {
         lichCu = await em.findOne(LichHen, {
@@ -237,12 +323,21 @@ export class LichHenService {
         if (lichCu.trangThai !== TrangThaiLichHen.DA_DAT) {
           throw new BadRequestException('Chỉ đổi được lịch đang ở trạng thái "Đã đặt".');
         }
+        if (lichCu.ngayKham < this.thoiGian.homNay()) {
+          throw new BadRequestException('Lịch hẹn này đã qua ngày, không thể đổi.');
+        }
       }
 
-      await em.findOne(BacSi, {
-        where: { id: dto.doctorId },
-        lock: { mode: 'pessimistic_write' },
+      // Kiểm tra lại ngay trong transaction (sau khi khóa bác sĩ) rằng ca LAM vẫn còn chứa khung giờ này
+      const cacCaTrongTx = await em.find(LichLamViec, {
+        where: { bacSiId: dto.doctorId, ngay: dto.date, trangThai: TrangThaiCa.LAM },
       });
+      const gioHopLeTrongTx = cacCaTrongTx.flatMap((ca) =>
+        sinhKhungGio(ca.gioBatDau, ca.gioKetThuc, ca.thoiLuongPhut),
+      );
+      if (!gioHopLeTrongTx.includes(gioKhung)) {
+        throw new ConflictException('Bác sĩ không có lịch làm việc vào giờ này.');
+      }
 
       const dieuKienBoQua = lichCu ? { id: Not(lichCu.id) } : {};
 

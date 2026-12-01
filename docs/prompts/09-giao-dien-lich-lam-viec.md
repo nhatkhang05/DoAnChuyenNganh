@@ -5,7 +5,7 @@
 ## A. Bệnh nhân – đặt lịch (sửa trang đặt lịch hiện có)
 Trình tự mới: **Chuyên khoa → Ngày → Bác sĩ → Giờ**.
 1. Chọn chuyên khoa (từ `GET /specialties`).
-2. Chọn ngày trong 14 ngày tới (thanh chọn ngày). Ngày quá khứ không chọn được.
+2. Chọn ngày từ hôm nay đến `lastBookableDate` (thanh chọn ngày lấy từ `GET /appointments/window`; tuần sau mở đặt vào Chủ nhật, thứ 5 và thứ 6 là lúc bác sĩ báo nghỉ, quản trị chốt lịch). Ngày quá khứ không chọn được.
 3. Gọi `GET /doctors?specialtyId=&date=`. Mỗi bác sĩ là 1 thẻ: họ tên có danh hiệu (`title` + tên), chức vụ, "Thế mạnh: ...", số năm kinh nghiệm, giá khám, "còn N chỗ". Có nút **"Xem hồ sơ"** mở cửa sổ nhỏ hiện đủ thông tin (danh hiệu, chức vụ, thế mạnh, kinh nghiệm, giới thiệu, chuyên khoa, giá khám).
 4. Bác sĩ `hasShift = false`: thẻ màu xám, chữ "Không có lịch làm việc ngày này", không chọn được. Bên dưới ghi gợi ý: "Bác sĩ cùng chuyên khoa còn lịch: <tên các bác sĩ cùng chuyên khoa có `hasShift` và `freeSpots > 0`>" (tự tính từ danh sách vừa nhận). Nếu cả chuyên khoa không ai có lịch: "Ngày này chưa có lịch khám, vui lòng chọn ngày khác."
 5. Chọn bác sĩ → `GET /doctors/:id/slots?date=` → các nút giờ. Nút ghi `08:30 còn 2 chỗ`. `full` thì **tô đen**, chữ trắng, không bấm được, ghi "Đủ 3 người". `bookable = false` mà chưa đủ (đã qua/quá sát giờ) thì xám nhạt.

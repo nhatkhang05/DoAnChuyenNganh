@@ -1,12 +1,22 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import {
+  layChuyenKhoa,
+  layCuaSoDatLich,
+  layDanhSachBacSi,
+  layKhungGioBacSi,
+  layLichCuaToi,
+  type BacSiBenhNhan,
+  type ChuyenKhoa,
+  type LichHenBenhNhan,
+} from '../../api/benh-nhan'
+import { layThongBaoLoi } from '../../api/client'
+import { HopThongBao } from '../../components/bieu-mau'
 import BieuTuong, { type TenBieuTuong } from '../../components/BieuTuong'
-import { NutLienKet, TheNoiDung, NutLoc, NhanTrangThai } from '../../components/thanh-phan-chung'
-import { slotTimes, specialties, TODAY } from '../../config'
-import { cacNgayDatLich, soSanhNgay } from '../../lib/ngay-thang'
-import { nhanNgay, chuCaiDau, dinhDangTien, nhanThang } from '../../lib/dinh-dang'
-import { byDateTime, isSlotFull, patientBusyAt, patientOfAccount } from '../../store/selectors'
-import { useClinic } from '../../store/useClinic'
+import { KhungTrong, NhanTrangThai, NutLienKet, NutLoc, TheNoiDung } from '../../components/thanh-phan-chung'
+import { chuCaiDau, dinhDangTien, nhanNgay, nhanThang } from '../../lib/dinh-dang'
+import { cacNgayTrongKhoang, soSanhNgay } from '../../lib/ngay-thang'
+import { useSession } from '../../phien/useSession'
 
 const tiles: { to: string; icon: TenBieuTuong; title: string; sub: string; color: string }[] = [
   { to: '/benh-nhan/dat-lich', icon: 'cal', title: 'Đặt lịch khám', sub: 'Chọn bác sĩ, giờ trống', color: '#0b8f84' },
@@ -17,36 +27,99 @@ const tiles: { to: string; icon: TenBieuTuong; title: string; sub: string; color
 const gradients = ['from-[#0b8f84] to-[#3fd1c0]', 'from-[#5b8def] to-[#8fb2ff]', 'from-[#e0a526] to-[#f3cf7a]', 'from-[#e5533d] to-[#f59a8a]']
 
 export default function TrangChu() {
-  const { db, nguoiDung: user, danhSachBacSi: doctors } = useClinic()
+  const { user } = useSession()
   const [spec, setSpec] = useState('Tất cả')
   const [keyword, setKeyword] = useState('')
+  const [dangTai, setDangTai] = useState(true)
+  const [error, setError] = useState('')
+  const [today, setToday] = useState('')
+  const [specialties, setSpecialties] = useState<ChuyenKhoa[]>([])
+  const [doctors, setDoctors] = useState<BacSiBenhNhan[]>([])
+  const [appointments, setAppointments] = useState<LichHenBenhNhan[]>([])
+  const [gioTrongMap, setGioTrongMap] = useState<Record<number, string>>({})
 
-  const patient = user ? patientOfAccount(db, user.id) : undefined
+  useEffect(() => {
+    let huy = false
 
-  // Lịch sắp tới gần nhất (chưa khám, chưa hủy, chưa qua ngày)
-  const upcoming = db.appointments
-    .filter((a) => a.patientId === patient?.id && (a.status === 'booked' || a.status === 'arrived') && soSanhNgay(a.date, TODAY) >= 0)
-    .sort(byDateTime)[0]
-  const upcomingDoctor = doctors.find((d) => d.id === upcoming?.doctorId)
+    async function taiDuLieu() {
+      setDangTai(true)
+      setError('')
+      try {
+        const [cuaSo, dsChuyenKhoa, dsBacSi, dsLich] = await Promise.all([
+          layCuaSoDatLich(),
+          layChuyenKhoa(),
+          layDanhSachBacSi(),
+          layLichCuaToi(),
+        ])
+        if (huy) return
 
-  const bookable = doctors.filter((d) => d.bookable)
-  const text = keyword.trim().toLowerCase()
-  const shown = bookable.filter((d) => (spec === 'Tất cả' || d.specialty === spec) && (d.name + d.specialty).toLowerCase().includes(text))
+        setToday(cuaSo.today)
+        setSpecialties(dsChuyenKhoa)
+        setDoctors(dsBacSi)
+        setAppointments(dsLich)
 
-  // Giờ trống gần nhất của bác sĩ trong 7 ngày tới
-  const nextFree = (doctorId: number) => {
-    for (const day of cacNgayDatLich()) {
-      for (const time of slotTimes) {
-        if (!isSlotFull(db, doctorId, day.date, time) && !(patient && patientBusyAt(db, patient.id, day.date, time))) {
-          return `${time} ${day.date === TODAY ? 'hôm nay' : day.date.slice(0, 5)}`
-        }
+        // Tìm giờ trống gần nhất trong cửa sổ đặt lịch bằng các ngày còn chỗ của từng bác sĩ
+        const cacNgay = cacNgayTrongKhoang(cuaSo.today, cuaSo.lastBookableDate)
+        const gioBanSet = new Set(
+          dsLich
+            .filter((a) => a.status === 'booked' || a.status === 'arrived')
+            .map((a) => `${a.date}|${a.time}`),
+        )
+
+        const theoNgay = await Promise.all(
+          cacNgay.map(async (ng) => ({
+            date: ng.date,
+            ds: await layDanhSachBacSi({ date: ng.date }),
+          })),
+        )
+        if (huy) return
+
+        const mapGio: Record<number, string> = {}
+        await Promise.all(
+          dsBacSi.map(async (bs) => {
+            for (const ng of theoNgay) {
+              const info = ng.ds.find((x) => x.id === bs.id)
+              if (!info?.hasShift || (info.freeSpots ?? 0) <= 0) continue
+              const kqKhung = await layKhungGioBacSi(bs.id, ng.date)
+              const slotTrong = kqKhung.slots.find(
+                (s) => s.bookable && !gioBanSet.has(`${ng.date}|${s.time}`),
+              )
+              if (slotTrong) {
+                mapGio[bs.id] = `${slotTrong.time} ${ng.date === cuaSo.today ? 'hôm nay' : ng.date.slice(0, 5)}`
+                return
+              }
+            }
+            mapGio[bs.id] = 'Hết chỗ'
+          }),
+        )
+        if (!huy) setGioTrongMap(mapGio)
+      } catch (err) {
+        if (!huy) setError(layThongBaoLoi(err))
+      } finally {
+        if (!huy) setDangTai(false)
       }
     }
-    return 'Hết chỗ'
-  }
+
+    taiDuLieu()
+    return () => {
+      huy = true
+    }
+  }, [])
+
+  // Lịch sắp tới gần nhất (chưa khám, chưa hủy, chưa qua ngày)
+  const upcoming = appointments
+    .filter((a) => (a.status === 'booked' || a.status === 'arrived') && today && soSanhNgay(a.date, today) >= 0)
+    .sort((a, b) => soSanhNgay(a.date, b.date) || a.time.localeCompare(b.time))[0]
+
+  const text = keyword.trim().toLowerCase()
+  const shown = doctors.filter(
+    (d) => (spec === 'Tất cả' || d.specialty === spec) && (d.fullName + d.specialty).toLowerCase().includes(text),
+  )
 
   return (
     <>
+      <HopThongBao tone="error">{error}</HopThongBao>
+
       <div className="flex flex-wrap items-stretch gap-[22px]">
         <div className="relative flex min-w-0 flex-[3_1_520px] flex-col gap-[18px] overflow-hidden rounded-3xl bg-gradient-to-br from-deep to-brand px-9 py-[34px] text-white">
           <div className="absolute -right-[60px] -top-[60px] size-60 rounded-full bg-white/[.07]" />
@@ -62,7 +135,9 @@ export default function TrangChu() {
             <div className="text-base font-bold">Lịch sắp tới</div>
             {upcoming && <NhanTrangThai tone={upcoming.status === 'arrived' ? 'info' : 'ok'}>{upcoming.status === 'arrived' ? 'Đã đến' : 'Đã đặt'}</NhanTrangThai>}
           </div>
-          {upcoming ? (
+          {dangTai ? (
+            <KhungTrong>Đang tải dữ liệu...</KhungTrong>
+          ) : upcoming ? (
             <>
               <div className="flex items-center gap-4">
                 <div className="w-[68px] rounded-2xl bg-brand-soft py-2.5 text-center text-[#07685f]">
@@ -71,8 +146,8 @@ export default function TrangChu() {
                 </div>
                 <div>
                   <div className="text-xl font-extrabold">{upcoming.time}</div>
-                  <div className="text-[14.5px]">{upcomingDoctor?.name}</div>
-                  <div className="text-[13.5px] text-muted">{upcomingDoctor?.specialty}</div>
+                  <div className="text-[14.5px]">{upcoming.doctorName}</div>
+                  <div className="text-[13.5px] text-muted">{upcoming.specialty}</div>
                 </div>
               </div>
               <div className="rounded-xl bg-soft px-3 py-2.5 text-[13.5px] leading-normal text-muted">
@@ -107,28 +182,32 @@ export default function TrangChu() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-[22px] font-extrabold">Tìm bác sĩ</div>
           <div className="flex flex-wrap gap-2">
-            {['Tất cả', ...specialties].map((s) => (
+            {['Tất cả', ...specialties.map((s) => s.name)].map((s) => (
               <NutLoc key={s} active={spec === s} onClick={() => setSpec(s)}>{s}</NutLoc>
             ))}
           </div>
         </div>
-        <div className="flex flex-wrap gap-[18px]">
-          {shown.map((d, i) => (
-            <TheNoiDung key={d.id} className="flex max-w-[380px] flex-[1_1_250px] flex-col gap-3.5 p-[22px]">
-              <div className="flex items-center gap-3.5">
-                <div className={`flex size-[62px] items-center justify-center rounded-full bg-gradient-to-br ${gradients[i % gradients.length]} text-2xl font-extrabold text-white`}>{chuCaiDau(d.name)}</div>
-                <div>
-                  <div className="text-[17px] font-extrabold">{d.name}</div>
-                  <NhanTrangThai tone="info" className="mt-1">{d.specialty}</NhanTrangThai>
+        {dangTai ? (
+          <KhungTrong>Đang tải danh sách bác sĩ...</KhungTrong>
+        ) : (
+          <div className="flex flex-wrap gap-[18px]">
+            {shown.map((d, i) => (
+              <TheNoiDung key={d.id} className="flex max-w-[380px] flex-[1_1_250px] flex-col gap-3.5 p-[22px]">
+                <div className="flex items-center gap-3.5">
+                  <div className={`flex size-[62px] items-center justify-center rounded-full bg-gradient-to-br ${gradients[i % gradients.length]} text-2xl font-extrabold text-white`}>{chuCaiDau(d.fullName)}</div>
+                  <div>
+                    <div className="text-[17px] font-extrabold">{d.fullName}</div>
+                    <NhanTrangThai tone="info" className="mt-1">{d.specialty}</NhanTrangThai>
+                  </div>
                 </div>
-              </div>
-              <div className="flex justify-between text-sm"><span className="text-muted">Giờ trống gần nhất</span><b>{nextFree(d.id)}</b></div>
-              <div className="flex justify-between text-sm"><span className="text-muted">Tiền khám</span><b>{dinhDangTien(d.price)}</b></div>
-              <NutLienKet to={`/benh-nhan/dat-lich?bacsi=${d.id}`} className="mt-auto">Đặt lịch với bác sĩ</NutLienKet>
-            </TheNoiDung>
-          ))}
-          {shown.length === 0 && <div className="text-sm text-muted">Không tìm thấy bác sĩ phù hợp.</div>}
-        </div>
+                <div className="flex justify-between text-sm"><span className="text-muted">Giờ trống gần nhất</span><b>{gioTrongMap[d.id] ?? 'Hết chỗ'}</b></div>
+                <div className="flex justify-between text-sm"><span className="text-muted">Tiền khám</span><b>{dinhDangTien(d.price)}</b></div>
+                <NutLienKet to={`/benh-nhan/dat-lich?bacsi=${d.id}`} className="mt-auto">Đặt lịch với bác sĩ</NutLienKet>
+              </TheNoiDung>
+            ))}
+            {shown.length === 0 && <div className="text-sm text-muted">Không tìm thấy bác sĩ phù hợp.</div>}
+          </div>
+        )}
       </div>
     </>
   )

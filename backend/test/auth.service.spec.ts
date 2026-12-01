@@ -6,10 +6,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
-import { DataSource } from 'typeorm';
-import { ConflictException } from '@nestjs/common';
+import { DataSource, Repository } from 'typeorm';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AuthService } from '../src/auth/auth.service.js';
-import { TrangThaiTaiKhoan } from '../src/tai-khoan/tai-khoan.entity.js';
+import { JwtStrategy } from '../src/auth/jwt.strategy.js';
+import { TaiKhoan, TrangThaiTaiKhoan } from '../src/tai-khoan/tai-khoan.entity.js';
 import { LoaiOtp } from '../src/otp-code/otp-code.entity.js';
 
 function taoRepo(data: object = {}) {
@@ -67,11 +69,13 @@ describe('dangNhap', () => {
       trangThai: TrangThaiTaiKhoan.ACTIVE, matKhauHash, vaiTro: { maVaiTro: 'ADMIN' },
     };
     const qb = { addSelect: vi.fn().mockReturnThis(), leftJoinAndSelect: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(), getOne: vi.fn().mockResolvedValue(taiKhoan) };
-    const svc = taoService({ repoTK: { createQueryBuilder: vi.fn().mockReturnValue(qb), update: vi.fn() } });
+    const update = vi.fn().mockResolvedValue({});
+    const svc = taoService({ repoTK: { createQueryBuilder: vi.fn().mockReturnValue(qb), update } });
 
     const kq = await svc.dangNhap('admin', '123456');
     expect(kq.token).toBe('token-gia');
     expect(kq.user.tenDangNhap).toBe('admin');
+    expect(update).toHaveBeenCalledWith(1, { lanDangNhapCuoi: expect.any(Date) });
   });
 
   it('sai mật khẩu thì ném lỗi chung', async () => {
@@ -262,5 +266,32 @@ describe('dangKy', () => {
     });
 
     await expect(svc.dangKy(inputHopLe)).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('JwtStrategy', () => {
+  it('từ chối 401 ngay ở request kế tiếp nếu tài khoản bị LOCKED trong DB dù token chưa hết hạn', async () => {
+    const config = { get: vi.fn().mockReturnValue('bi-mat-test') } as unknown as ConfigService;
+    const taiKhoan = {
+      id: 7,
+      trangThai: TrangThaiTaiKhoan.ACTIVE,
+      vaiTro: { maVaiTro: 'BAC_SI' },
+    };
+    const repoTK = {
+      findOne: vi.fn().mockImplementation(async () => ({ ...taiKhoan })),
+    };
+    const strategy = new JwtStrategy(config, repoTK as unknown as Repository<TaiKhoan>);
+
+    // Lúc còn ACTIVE thì token hợp lệ
+    await expect(strategy.validate({ sub: 7, role: 'BAC_SI' })).resolves.toEqual({
+      id: 7,
+      role: 'BAC_SI',
+    });
+
+    // Vừa bị quản trị khóa -> request kế tiếp dùng cùng token phải bị 401 ngay
+    taiKhoan.trangThai = TrangThaiTaiKhoan.LOCKED;
+    await expect(strategy.validate({ sub: 7, role: 'BAC_SI' })).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 });

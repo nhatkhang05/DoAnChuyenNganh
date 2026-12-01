@@ -9,6 +9,7 @@ import {
   chuanHoaGio,
   gioSangPhut,
   khungConDatDuoc,
+  ngayDatToiDa,
   sinhKhungGio,
   SO_PHUT_DAT_TRUOC_TOI_THIEU,
   SUC_CHUA_KHUNG,
@@ -56,7 +57,7 @@ export class BacSiService {
   private laKhungConDatDuocTheoNgay(ngay: string, gio: string, daDat: number): boolean {
     const bayGio = this.thoiGian.bayGio();
     const homNay = this.thoiGian.homNay();
-    if (ngay < homNay) return false;
+    if (ngay < homNay || ngay > ngayDatToiDa(homNay)) return false;
     if (ngay === homNay) {
       return khungConDatDuoc(gio, daDat, this.thoiGian.gioHienTai());
     }
@@ -68,7 +69,6 @@ export class BacSiService {
     return mocKhung.getTime() - bayGio.getTime() >= SO_PHUT_DAT_TRUOC_TOI_THIEU * 60_000;
   }
 
-  /** Tính danh sách khung giờ từ các ca LAM và các lịch hẹn chưa hủy trong ngày. */
   private tinhKhungGioNgay(
     ngay: string,
     danhSachCa: LichLamViec[],
@@ -179,9 +179,11 @@ export class BacSiService {
       throw new NotFoundException('Không tìm thấy bác sĩ này.');
     }
 
-    // Bác sĩ đã bị khóa thì không có khung giờ nhận lịch
+    const homNay = this.thoiGian.homNay();
+    const bookingOpen = date >= homNay && date <= ngayDatToiDa(homNay);
+
     if (bs.taiKhoan?.trangThai === TrangThaiTaiKhoan.LOCKED) {
-      return { doctorId: bs.id, date, hasShift: false, slots: [] };
+      return { doctorId: bs.id, date, bookingOpen, hasShift: false, slots: [] };
     }
 
     const [danhSachCa, danhSachLich] = await Promise.all([
@@ -197,6 +199,7 @@ export class BacSiService {
     return {
       doctorId: bs.id,
       date,
+      bookingOpen,
       hasShift,
       slots,
     };

@@ -7,7 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { LichHenService } from '../src/lich-hen/lich-hen.service.js';
 import { ThoiGianService } from '../src/dung-chung/thoi-gian.service.js';
-import { TrangThaiCa } from '../src/lich-lam-viec/lich-lam-viec.entity.js';
+import { LichLamViec, TrangThaiCa } from '../src/lich-lam-viec/lich-lam-viec.entity.js';
 import { LichHen, LoaiDat, TrangThaiLichHen } from '../src/lich-hen/lich-hen.entity.js';
 import { BacSi } from '../src/bac-si/bac-si.entity.js';
 import { TrangThaiTaiKhoan } from '../src/tai-khoan/tai-khoan.entity.js';
@@ -45,6 +45,10 @@ function taoMoiTruong(cauHinh: {
   lichBanDau?: LichTrongBoNho[];
   saveOverride?: (lh: unknown) => Promise<unknown>;
   truocKhiKhoaLichTrongTx?: (danhSach: LichTrongBoNho[]) => void;
+  truocKhiKiemTraCaTrongTx?: (caList: Array<{ bacSiId: number; ngay: string; trangThai: TrangThaiCa }>) => void;
+  truocKhiDocBacSiTrongTx?: (
+    bacSiMap: Record<number, { id: number; taiKhoan: { trangThai: TrangThaiTaiKhoan } }>,
+  ) => void;
   updateOverride?: () => Promise<{ affected: number }>;
 } = {}) {
   const danhSachLich: LichTrongBoNho[] = [...(cauHinh.lichBanDau ?? [])];
@@ -149,7 +153,7 @@ function taoMoiTruong(cauHinh: {
 
       const em = {
         findOne: vi.fn(async (entity: unknown, opts: { where: { id: number; benhNhanId?: number }; lock?: { mode: string } }) => {
-          khoaCalls.push({ entity, options: opts });
+          if (opts.lock) khoaCalls.push({ entity, options: opts });
           if (entity === LichHen) {
             cauHinh.truocKhiKhoaLichTrongTx?.(danhSachLich);
             const found = danhSachLich.find(
@@ -169,7 +173,22 @@ function taoMoiTruong(cauHinh: {
             giaiPhong = xong;
             await truoc;
           }
+          if (entity === BacSi && !opts.lock) {
+            cauHinh.truocKhiDocBacSiTrongTx?.(bacSiMap);
+          }
           return bacSiMap[opts.where.id] ?? null;
+        }),
+        find: vi.fn(async (entity: unknown, opts: { where: { bacSiId: number; ngay: string; trangThai: TrangThaiCa } }) => {
+          if (entity === LichLamViec) {
+            cauHinh.truocKhiKiemTraCaTrongTx?.(caList);
+            return caList.filter(
+              (ca) =>
+                ca.bacSiId === opts.where.bacSiId &&
+                ca.ngay === opts.where.ngay &&
+                ca.trangThai === opts.where.trangThai,
+            );
+          }
+          return [];
         }),
         count: vi.fn(async (_entity: unknown, opts: { where: Record<string, any> }) => {
           // Yield 1 tick để chứng minh nếu không khóa trước thì race condition sẽ xảy ra
@@ -269,14 +288,65 @@ describe('LichHenService – đặt lịch (POST /appointments)', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('từ chối ngày quá khứ hoặc quá 14 ngày tới', async () => {
-    const { svc } = taoMoiTruong({ gioGiaLap: '2026-11-24T09:15:00' });
+  it('từ chối ngày quá khứ hoặc sau ngày xa nhất; đúng ngày xa nhất thì đặt được', async () => {
+    // Thứ Ba 2026-11-24 -> ngày xa nhất là Chủ nhật 2026-11-29
+    const { svc } = taoMoiTruong({
+      gioGiaLap: '2026-11-24T09:15:00',
+      caList: [
+        {
+          bacSiId: 1, ngay: '2026-11-29', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+          thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+        },
+        {
+          bacSiId: 1, ngay: '2026-11-30', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+          thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+        },
+      ],
+    });
     await expect(
       svc.datLich({ doctorId: 1, date: '2026-11-23', time: '10:00' }, 10),
     ).rejects.toThrow(BadRequestException);
     await expect(
-      svc.datLich({ doctorId: 1, date: '2026-12-09', time: '10:00' }, 10),
+      svc.datLich({ doctorId: 1, date: '2026-11-30', time: '10:00' }, 10),
+    ).rejects.toThrow('Lịch tuần sau sẽ mở đặt vào Chủ nhật. Vui lòng chọn ngày sớm hơn.');
+
+    // Đúng Chủ nhật cuối tuần này (2026-11-29) thì đặt được
+    const kq = await svc.datLich({ doctorId: 1, date: '2026-11-29', time: '10:00' }, 10);
+    expect(kq.date).toBe('2026-11-29');
+  });
+
+  it('Chủ nhật đặt được tuần sau; thứ Tư thì chưa đặt được tuần sau', async () => {
+    const caTuanSau = [
+      {
+        bacSiId: 1, ngay: '2026-12-07', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+        thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+      },
+    ];
+
+    // Thứ Tư 2026-12-02: chưa mở đặt tuần sau (2026-12-07)
+    const { svc: svcThuTu } = taoMoiTruong({
+      gioGiaLap: '2026-12-02T09:00:00',
+      caList: caTuanSau,
+    });
+    expect(svcThuTu.layCuaSoDatLich()).toEqual({
+      today: '2026-12-02',
+      lastBookableDate: '2026-12-06',
+    });
+    await expect(
+      svcThuTu.datLich({ doctorId: 1, date: '2026-12-07', time: '09:00' }, 10),
     ).rejects.toThrow(BadRequestException);
+
+    // Chủ nhật 2026-12-06: mở đặt tuần sau (2026-12-07..2026-12-13)
+    const { svc: svcChuNhat } = taoMoiTruong({
+      gioGiaLap: '2026-12-06T09:00:00',
+      caList: caTuanSau,
+    });
+    expect(svcChuNhat.layCuaSoDatLich()).toEqual({
+      today: '2026-12-06',
+      lastBookableDate: '2026-12-13',
+    });
+    const kq = await svcChuNhat.datLich({ doctorId: 1, date: '2026-12-07', time: '09:00' }, 10);
+    expect(kq.date).toBe('2026-12-07');
   });
 
   it('từ chối đặt vào ngày không có ca, ca NGHI, hoặc giờ ngoài ca (12:00)', async () => {
@@ -526,14 +596,14 @@ describe('LichHenService – đổi lịch (PATCH) & hủy lịch (cancel)', () 
     const kq = await svc.doiLich(50, { doctorId: 2, date: '2026-11-25', time: '09:00' }, 10);
     expect(kq).toMatchObject({ id: 50, doctorId: 2, time: '09:00' });
 
-    // Phải đọc lại LichHen trong transaction với pessimistic_write trước khi đếm
+    // Luôn khóa BacSi trước rồi mới đọc và khóa LichHen để tránh deadlock
     expect(khoaCalls[0]).toEqual({
-      entity: LichHen,
-      options: { where: { id: 50, benhNhanId: 100 }, lock: { mode: 'pessimistic_write' } },
-    });
-    expect(khoaCalls[1]).toEqual({
       entity: BacSi,
       options: { where: { id: 2 }, lock: { mode: 'pessimistic_write' } },
+    });
+    expect(khoaCalls[1]).toEqual({
+      entity: LichHen,
+      options: { where: { id: 50, benhNhanId: 100 }, lock: { mode: 'pessimistic_write' } },
     });
     // Các truy vấn đếm đều bỏ qua id = 50
     for (const w of demCalls as Array<{ id?: { _value?: number } }>) {
@@ -577,5 +647,95 @@ describe('LichHenService – đổi lịch (PATCH) & hủy lịch (cancel)', () 
       { id: 80, benhNhanId: 100, trangThai: TrangThaiLichHen.DA_DAT },
       { trangThai: TrangThaiLichHen.DA_HUY, lyDoHuy: 'Bệnh nhân tự hủy' },
     );
+  });
+
+  it('trong transaction: nếu ca vừa chuyển sang NGHI ngay trước khi kiểm tra lại thì từ chối 409', async () => {
+    const { svc: svcDat } = taoMoiTruong({
+      truocKhiKiemTraCaTrongTx: (dsCa) => {
+        // Mô phỏng quản trị vừa bấm nghỉ đột xuất ngay giữa lúc đặt lịch
+        for (const ca of dsCa) {
+          if (ca.bacSiId === 1 && ca.ngay === '2026-11-25') {
+            ca.trangThai = TrangThaiCa.NGHI;
+          }
+        }
+      },
+    });
+
+    await expect(
+      svcDat.datLich({ doctorId: 1, date: '2026-11-25', time: '10:00' }, 10),
+    ).rejects.toThrow(ConflictException);
+
+    const { svc: svcDoi } = taoMoiTruong({
+      lichBanDau: [
+        {
+          id: 90, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '10:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+      ],
+      truocKhiKiemTraCaTrongTx: (dsCa) => {
+        for (const ca of dsCa) {
+          if (ca.bacSiId === 1 && ca.ngay === '2026-11-25') {
+            ca.trangThai = TrangThaiCa.NGHI;
+          }
+        }
+      },
+    });
+
+    await expect(
+      svcDoi.doiLich(90, { doctorId: 1, date: '2026-11-25', time: '10:00' }, 10),
+    ).rejects.toThrow('Bác sĩ không có lịch làm việc vào giờ này.');
+  });
+
+  it('gọi thẳng _luuTrongGiaoDich khi ca đã NGHI vẫn bị từ chối ở lớp kiểm tra trong transaction (409)', async () => {
+    const { svc } = taoMoiTruong({
+      caList: [
+        {
+          bacSiId: 1,
+          ngay: '2026-11-25',
+          gioBatDau: '08:00:00',
+          gioKetThuc: '11:30:00',
+          thoiLuongPhut: 30,
+          trangThai: TrangThaiCa.NGHI,
+        },
+      ],
+    });
+
+    const ketQua = (svc as unknown as {
+      _luuTrongGiaoDich: (dto: unknown, gio: string, bnId: number) => Promise<unknown>;
+    })._luuTrongGiaoDich({ doctorId: 1, date: '2026-11-25', time: '10:00' }, '10:00', 100);
+
+    await expect(ketQua).rejects.toThrow(ConflictException);
+    await expect(ketQua).rejects.toThrow('Bác sĩ không có lịch làm việc vào giờ này.');
+  });
+
+  it('doiLich từ chối nếu lịch cũ đã qua ngày (400)', async () => {
+    const { svc } = taoMoiTruong({
+      gioGiaLap: '2026-11-24T09:15:00',
+      lichBanDau: [
+        {
+          id: 95, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-23', gioKham: '09:00:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+      ],
+    });
+
+    await expect(
+      svc.doiLich(95, { doctorId: 1, date: '2026-11-25', time: '10:00' }, 10),
+    ).rejects.toThrow('Lịch hẹn này đã qua ngày, không thể đổi.');
+  });
+
+  it('datLich chặn ngay trong transaction nếu quản trị vừa khóa bác sĩ trước khi lưu (400)', async () => {
+    const { svc, danhSachLich } = taoMoiTruong({
+      truocKhiDocBacSiTrongTx: (map) => {
+        map[1].taiKhoan.trangThai = TrangThaiTaiKhoan.LOCKED;
+      },
+    });
+
+    const promise = svc.datLich({ doctorId: 1, date: '2026-11-25', time: '09:00' }, 10);
+    await expect(promise).rejects.toBeInstanceOf(BadRequestException);
+    await expect(promise).rejects.toThrow(
+      'Bác sĩ này hiện không nhận lịch. Vui lòng chọn bác sĩ khác.',
+    );
+    expect(danhSachLich).toHaveLength(0);
   });
 });

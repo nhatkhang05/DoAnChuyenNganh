@@ -22,6 +22,11 @@ import { DonThuocModule } from './don-thuoc/don-thuoc.module.js';
 import { ChiTietDonThuocModule } from './chi-tiet-don-thuoc/chi-tiet-don-thuoc.module.js';
 import { HoaDonModule } from './hoa-don/hoa-don.module.js';
 import { ThongBaoModule } from './thong-bao/thong-bao.module.js';
+import { LeTanModule } from './le-tan/le-tan.module.js';
+import { KhamBenhModule } from './kham-benh/kham-benh.module.js';
+import { DuocSiModule } from './duoc-si/duoc-si.module.js';
+import { ThuNganModule } from './thu-ngan/thu-ngan.module.js';
+import { QuanTriModule } from './quan-tri/quan-tri.module.js';
 
 @Module({
   imports: [
@@ -59,6 +64,11 @@ import { ThongBaoModule } from './thong-bao/thong-bao.module.js';
     ThongBaoModule,
     DungChungModule,
     AuthModule,
+    LeTanModule,
+    KhamBenhModule,
+    DuocSiModule,
+    ThuNganModule,
+    QuanTriModule,
   ],
   controllers: [KiemTraController],
   providers: [

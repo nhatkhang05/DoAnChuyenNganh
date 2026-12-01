@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { useClinic } from '../store/useClinic'
+import { useSession } from '../phien/useSession'
 import { roleLabel, TODAY } from '../config'
 import { chuCaiDau } from '../lib/dinh-dang'
 import BieuTuong, { type TenBieuTuong } from './BieuTuong'
@@ -32,7 +32,7 @@ const nav: Partial<Record<Role, NavItem[]>> = {
 }
 
 export default function BoCucNhanVien() {
-  const { nguoiDung: user, dangXuat: logout } = useClinic()
+  const { user, logout } = useSession()
   const navigate = useNavigate()
   if (!user) return null
   const items = nav[user.role] ?? []

@@ -17,14 +17,24 @@ import { DatLichDto } from './lich-hen.dto.js';
 export class LichHenController {
   constructor(private readonly lichHenService: LichHenService) { }
 
-  // Lấy danh sách lịch của bệnh nhân đang đăng nhập
+  // Mọi người đã đăng nhập xem được khoảng ngày đang mở đặt lịch
+  @Get('window')
+  layCuaSoDatLich() {
+    return this.lichHenService.layCuaSoDatLich();
+  }
+
   @Roles('BENH_NHAN')
   @Get('mine')
   layLichCuaToi(@Request() req: { user: { id: number } }) {
     return this.lichHenService.layLichCuaToi(req.user.id);
   }
 
-  // Đặt lịch mới
+  @Roles('BENH_NHAN')
+  @Get('history')
+  layLichSuKham(@Request() req: { user: { id: number } }) {
+    return this.lichHenService.layLichSuKham(req.user.id);
+  }
+
   @Roles('BENH_NHAN')
   @Post()
   datLich(
@@ -34,7 +44,6 @@ export class LichHenController {
     return this.lichHenService.datLich(dto, req.user.id);
   }
 
-  // Đổi lịch (sửa chính lịch cũ)
   @Roles('BENH_NHAN')
   @Patch(':id')
   doiLich(
@@ -45,7 +54,6 @@ export class LichHenController {
     return this.lichHenService.doiLich(id, dto, req.user.id);
   }
 
-  // Hủy lịch
   @Roles('BENH_NHAN')
   @Post(':id/cancel')
   @HttpCode(200)

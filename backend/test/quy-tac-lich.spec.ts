@@ -4,6 +4,7 @@ import {
   denTreQuaMuc,
   gioUuTien,
   khungConDatDuoc,
+  ngayDatToiDa,
   sapXepHangDoi,
   sinhKhungGio,
 } from '../src/dung-chung/quy-tac-lich.js';
@@ -25,8 +26,8 @@ describe('sinhKhungGio', () => {
 
 describe('gioUuTien và sapXepHangDoi', () => {
   it('lấy giờ muộn hơn giữa giờ hẹn và giờ đến', () => {
-    expect(gioUuTien('09:30', '08:00')).toBe('09:30'); // đến sớm
-    expect(gioUuTien('08:30', '09:10')).toBe('09:10'); // đến trễ
+    expect(gioUuTien('09:30', '08:00')).toBe('09:30');
+    expect(gioUuTien('08:30', '09:10')).toBe('09:10');
   });
   it('ví dụ 4 bệnh nhân: B, D, C, A', () => {
     const ds = [
@@ -88,5 +89,16 @@ describe('khungConDatDuoc (đặt online)', () => {
   });
   it('đủ 3 người thì không', () => {
     expect(khungConDatDuoc('09:30', 3, '08:00')).toBe(false);
+  });
+});
+
+describe('ngayDatToiDa (tuần sau chỉ mở đặt vào Chủ nhật)', () => {
+  it('đúng 6 ví dụ từ bảng quy tắc', () => {
+    expect(ngayDatToiDa('2026-11-29')).toBe('2026-12-06');
+    expect(ngayDatToiDa('2026-11-30')).toBe('2026-12-06');
+    expect(ngayDatToiDa('2026-12-02')).toBe('2026-12-06');
+    expect(ngayDatToiDa('2026-12-05')).toBe('2026-12-06');
+    expect(ngayDatToiDa('2026-12-06')).toBe('2026-12-13');
+    expect(ngayDatToiDa('2026-12-27')).toBe('2027-01-03');
   });
 });

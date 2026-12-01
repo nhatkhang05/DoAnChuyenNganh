@@ -39,6 +39,11 @@ export interface Doctor {
 export interface DoctorView extends Doctor {
   name: string // vd: "BS. Nguyễn Minh Anh"
   bookable: boolean // false khi tài khoản bác sĩ đã bị khóa
+  title?: string | null
+  position?: string | null
+  strengths?: string | null
+  experienceYears?: number | null
+  intro?: string | null
 }
 
 // ---- Lịch hẹn ----

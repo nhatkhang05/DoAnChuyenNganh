@@ -46,6 +46,18 @@ export function cacNgayDatLich() {
   })
 }
 
+// Danh sách các ngày trong khoảng [tuNgay, denNgay] (định dạng dd/MM/yyyy)
+export function cacNgayTrongKhoang(tuNgay: string, denNgay: string) {
+  if (!tuNgay || !denNgay || soSanhNgay(tuNgay, denNgay) > 0) return []
+  const ketQua: { date: string; dow: string; day: string }[] = []
+  let cur = tuNgay
+  for (let i = 0; i < 31 && soSanhNgay(cur, denNgay) <= 0; i++) {
+    ketQua.push({ date: cur, dow: nhanThu(cur), day: cur.slice(0, 2) })
+    cur = congNgay(cur, 1)
+  }
+  return ketQua
+}
+
 export const laNgayDatDuoc = (ngayKham: string) => cacNgayDatLich().some((d) => d.date === ngayKham)
 
 // Ngày hẹn tái khám = ngày khám + 1 tuần / 2 tuần / 1 tháng. Không hẹn thì trả về null.

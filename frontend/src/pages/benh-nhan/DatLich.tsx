@@ -1,12 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import {
+  datLichApi,
+  doiLichApi,
+  layCuaSoDatLich,
+  layDanhSachBacSi,
+  layKhungGioBacSi,
+  layLichCuaToi,
+  type BacSiBenhNhan,
+  type KhungGioBacSi,
+  type LichHenBenhNhan,
+} from '../../api/benh-nhan'
+import { layThongBaoLoi } from '../../api/client'
 import { HopThongBao } from '../../components/bieu-mau'
-import { Nut, NutLienKet, TheNoiDung, KhungTrong, TieuDeTrang } from '../../components/thanh-phan-chung'
-import { SLOT_CAPACITY, slotTimes } from '../../config'
-import { cacNgayDatLich } from '../../lib/ngay-thang'
+import { KhungTrong, Nut, NutLienKet, TheNoiDung, TieuDeTrang } from '../../components/thanh-phan-chung'
+import { SLOT_CAPACITY } from '../../config'
 import { chuCaiDau, dinhDangTien } from '../../lib/dinh-dang'
-import { findAppointment, patientBusyAt, patientOfAccount, slotLoad } from '../../store/selectors'
-import { useClinic } from '../../store/useClinic'
+import { cacNgayTrongKhoang, soSanhNgay } from '../../lib/ngay-thang'
+import { useSession } from '../../phien/useSession'
 
 const StepNo = ({ n }: { n: number }) => (
   <div className="flex size-[30px] items-center justify-center rounded-full bg-deep font-bold text-mint">{n}</div>
@@ -16,33 +27,163 @@ const Row = ({ label, value }: { label: string; value: string }) => (
   <div className="flex justify-between gap-2.5"><span className="text-muted">{label}</span><b>{value}</b></div>
 )
 
+interface NgayChon {
+  date: string
+  dow: string
+  day: string
+}
+
 // Trang này dùng cho cả đặt lịch mới (/dat-lich) và đổi lịch (/dat-lich?doi=<mã lịch hẹn>).
 export default function DatLich() {
-  const { db, nguoiDung: user, danhSachBacSi: doctors, datLich: bookAppointment, doiLich: rescheduleAppointment } = useClinic()
+  const { user } = useSession()
   const [params] = useSearchParams()
-  const days = cacNgayDatLich()
-  const bookable = doctors.filter((d) => d.bookable)
-  const patient = user ? patientOfAccount(db, user.id) : undefined
+  const doiId = Number(params.get('doi')) || 0
+  const bacSiParam = Number(params.get('bacsi')) || 0
 
-  // Đổi lịch: chỉ cho lịch của chính mình và đang ở trạng thái "Đã đặt"
-  const editing = (() => {
-    const appt = findAppointment(db, Number(params.get('doi')))
-    return appt && appt.patientId === patient?.id && appt.status === 'booked' ? appt : undefined
-  })()
+  const [dangTai, setDangTai] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [days, setDays] = useState<NgayChon[]>([])
+  const [doctors, setDoctors] = useState<BacSiBenhNhan[]>([])
+  const [appointments, setAppointments] = useState<LichHenBenhNhan[]>([])
+  const [editing, setEditing] = useState<LichHenBenhNhan | undefined>(undefined)
 
-  const wantedDoctor = editing?.doctorId ?? (Number(params.get('bacsi')) || undefined)
-  const [doctorId, setDoctorId] = useState(bookable.find((d) => d.id === wantedDoctor)?.id ?? bookable[0]?.id ?? 0)
-  const [dayIdx, setDayIdx] = useState(Math.max(0, days.findIndex((d) => d.date === editing?.date)))
-  const [time, setTime] = useState(editing?.time ?? '')
-  const [reason, setReason] = useState(editing?.reason ?? '')
+  const [doctorId, setDoctorId] = useState(0)
+  const [selectedDate, setSelectedDate] = useState('')
+  const [time, setTime] = useState('')
+  const [reason, setReason] = useState('')
+
+  const [slotState, setSlotState] = useState<{
+    key: string
+    data: KhungGioBacSi | null
+    error: string
+  } | null>(null)
+
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
 
-  const doctor = bookable.find((d) => d.id === doctorId)
-  const day = days[dayIdx]
-  const touch = () => { setDone(false); setError('') }
+  // Tải cửa sổ đặt lịch, lịch của tôi (để kiểm tra đổi lịch & trùng giờ), và danh sách bác sĩ theo ngày đầu tiên
+  useEffect(() => {
+    let huy = false
 
-  if (!doctor) {
+    async function khoiTao() {
+      setDangTai(true)
+      setLoadError('')
+      setError('')
+      setDone(false)
+      try {
+        const [cuaSo, dsLich] = await Promise.all([layCuaSoDatLich(), layLichCuaToi()])
+        if (huy) return
+
+        const cacNgay = cacNgayTrongKhoang(cuaSo.today, cuaSo.lastBookableDate)
+        setDays(cacNgay)
+        setAppointments(dsLich)
+
+        const lichDangDoi = doiId
+          ? dsLich.find((a) => a.id === doiId && a.status === 'booked' && soSanhNgay(a.date, cuaSo.today) >= 0)
+          : undefined
+        setEditing(lichDangDoi)
+
+        const ngayMacDinh =
+          lichDangDoi && cacNgay.some((d) => d.date === lichDangDoi.date)
+            ? lichDangDoi.date
+            : cacNgay[0]?.date ?? ''
+        setSelectedDate(ngayMacDinh)
+        setTime(lichDangDoi?.time ?? '')
+        setReason(lichDangDoi?.reason ?? '')
+
+        const dsBacSi = await layDanhSachBacSi(ngayMacDinh ? { date: ngayMacDinh } : undefined)
+        if (huy) return
+        setDoctors(dsBacSi)
+
+        const bacSiMucTieu = lichDangDoi?.doctorId ?? bacSiParam
+        if (bacSiMucTieu && dsBacSi.some((d) => d.id === bacSiMucTieu)) {
+          setDoctorId(bacSiMucTieu)
+        } else {
+          const bacSiCoCa = dsBacSi.find((d) => d.hasShift !== false)
+          setDoctorId(bacSiCoCa?.id ?? dsBacSi[0]?.id ?? 0)
+        }
+      } catch (err) {
+        if (!huy) setLoadError(layThongBaoLoi(err))
+      } finally {
+        if (!huy) setDangTai(false)
+      }
+    }
+
+    khoiTao()
+    return () => {
+      huy = true
+    }
+  }, [doiId, bacSiParam])
+
+  // Cập nhật danh sách bác sĩ (hasShift) khi đổi ngày
+  useEffect(() => {
+    if (dangTai || !selectedDate) return
+    let huy = false
+
+    layDanhSachBacSi({ date: selectedDate })
+      .then((dsBacSi) => {
+        if (!huy) setDoctors(dsBacSi)
+      })
+      .catch((err) => {
+        if (!huy) setError(layThongBaoLoi(err))
+      })
+
+    return () => {
+      huy = true
+    }
+  }, [dangTai, selectedDate])
+
+  const slotKey = !dangTai && doctorId && selectedDate ? `${doctorId}|${selectedDate}` : ''
+
+  // Tải khung giờ của bác sĩ theo ngày đang chọn
+  useEffect(() => {
+    if (!slotKey) return
+    let huy = false
+
+    layKhungGioBacSi(doctorId, selectedDate)
+      .then((kq) => {
+        if (!huy) setSlotState({ key: slotKey, data: kq, error: '' })
+      })
+      .catch((err) => {
+        if (!huy) setSlotState({ key: slotKey, data: null, error: layThongBaoLoi(err) })
+      })
+
+    return () => {
+      huy = true
+    }
+  }, [slotKey, doctorId, selectedDate])
+
+  const loadingSlots = !!slotKey && slotState?.key !== slotKey
+  const slotsInfo = slotState?.key === slotKey ? slotState.data : null
+  const slotsError = slotState?.key === slotKey ? slotState.error : ''
+
+  const doctor = doctors.find((d) => d.id === doctorId)
+  const day = days.find((d) => d.date === selectedDate)
+  const touch = () => {
+    setDone(false)
+    setError('')
+  }
+
+  if (dangTai) {
+    return (
+      <>
+        <TieuDeTrang title="Đặt lịch khám" />
+        <KhungTrong>Đang tải dữ liệu...</KhungTrong>
+      </>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <>
+        <TieuDeTrang title="Đặt lịch khám" />
+        <HopThongBao tone="error">{loadError}</HopThongBao>
+      </>
+    )
+  }
+
+  if (doctors.length === 0) {
     return (
       <>
         <TieuDeTrang title="Đặt lịch khám" />
@@ -51,11 +192,41 @@ export default function DatLich() {
     )
   }
 
-  const submit = () => {
-    const input = { doctorId: doctor.id, date: day.date, time, reason }
-    const err = editing ? rescheduleAppointment(editing.id, input) : bookAppointment(input)
-    setError(err ?? '')
-    setDone(!err)
+  const gioBanCuaToi = new Set(
+    appointments
+      .filter((a) => a.id !== editing?.id && (a.status === 'booked' || a.status === 'arrived') && a.date === selectedDate)
+      .map((a) => a.time),
+  )
+
+  const coTheDat = !!doctor && doctor.hasShift !== false && !!day && !!time && !submitting && !done
+
+  const submit = async () => {
+    if (!doctor || doctor.hasShift === false || !day || !time || submitting) return
+    setSubmitting(true)
+    setError('')
+    try {
+      const input = { doctorId: doctor.id, date: day.date, time, reason }
+      if (editing) {
+        await doiLichApi(editing.id, input)
+      } else {
+        await datLichApi(input)
+      }
+
+      // Tải lại danh sách từ API sau khi thành công
+      const [dsBacSi, dsKhung, dsLich] = await Promise.all([
+        layDanhSachBacSi({ date: day.date }),
+        layKhungGioBacSi(doctor.id, day.date),
+        layLichCuaToi(),
+      ])
+      setDoctors(dsBacSi)
+      setSlotState({ key: `${doctor.id}|${day.date}`, data: dsKhung, error: '' })
+      setAppointments(dsLich)
+      setDone(true)
+    } catch (err) {
+      setError(layThongBaoLoi(err))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -66,60 +237,87 @@ export default function DatLich() {
           <TheNoiDung className="flex flex-col gap-3.5 p-[22px]">
             <div className="flex items-center gap-2.5"><StepNo n={1} /><div className="text-[17px] font-bold">Chọn bác sĩ</div></div>
             <div className="flex flex-wrap gap-3">
-              {bookable.map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => { setDoctorId(d.id); setTime(''); touch() }}
-                  className={`flex flex-[1_1_200px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-3.5 py-3 text-left ${doctorId === d.id ? 'border-brand bg-[#e8f6f3]' : 'border-line bg-white'}`}
-                >
-                  <div className="flex size-11 items-center justify-center rounded-full bg-brand font-extrabold text-white">{chuCaiDau(d.name)}</div>
-                  <div>
-                    <div className="text-[14.5px] font-bold">{d.name}</div>
-                    <div className="text-[13px] text-muted">{d.specialty}</div>
-                  </div>
-                </button>
-              ))}
+              {doctors.map((d) => {
+                const khongCoCa = d.hasShift === false
+                const dangChon = doctorId === d.id
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    disabled={khongCoCa}
+                    onClick={() => { setDoctorId(d.id); setTime(''); touch() }}
+                    className={`flex flex-[1_1_200px] items-center gap-3 rounded-2xl border-2 px-3.5 py-3 text-left ${
+                      khongCoCa
+                        ? 'cursor-not-allowed border-[#eceff0] bg-[#eceff0] text-[#9aa9a7]'
+                        : dangChon
+                          ? 'cursor-pointer border-brand bg-[#e8f6f3]'
+                          : 'cursor-pointer border-line bg-white'
+                    }`}
+                  >
+                    <div className="flex size-11 items-center justify-center rounded-full bg-brand font-extrabold text-white">{chuCaiDau(d.fullName)}</div>
+                    <div>
+                      <div className="text-[14.5px] font-bold">{d.fullName}</div>
+                      <div className="text-[13px] text-muted">{d.specialty}</div>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
           </TheNoiDung>
 
           <TheNoiDung className="flex flex-col gap-4 p-[22px]">
             <div className="flex items-center gap-2.5"><StepNo n={2} /><div className="text-[17px] font-bold">Chọn ngày và giờ</div></div>
-            <div className="flex flex-wrap gap-2.5">
-              {days.map((d, i) => (
-                <button
-                  key={d.date}
-                  type="button"
-                  onClick={() => { setDayIdx(i); setTime(''); touch() }}
-                  className={`w-[72px] cursor-pointer rounded-2xl border py-2.5 ${dayIdx === i ? 'border-brand bg-brand text-white' : 'border-[#cfe2df] bg-white text-ink'}`}
-                >
-                  <div className="text-[12.5px] font-medium">{d.dow}</div>
-                  <div className="text-[21px] font-extrabold">{d.day}</div>
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2.5">
-              {slotTimes.map((t) => {
-                // Giờ đã có người đặt, hoặc chính bạn đã có lịch khác vào giờ này (lịch đang đổi thì không tính)
-                const left = SLOT_CAPACITY - slotLoad(db, doctor.id, day.date, t, editing?.id) // số chỗ còn lại
-                const busy = left <= 0 || (!!patient && patientBusyAt(db, patient.id, day.date, t, editing?.id))
-                const on = time === t
-                return (
+            {days.length === 0 ? (
+              <KhungTrong>Hiện chưa có ngày nào mở đặt lịch.</KhungTrong>
+            ) : (
+              <div className="flex flex-wrap gap-2.5">
+                {days.map((d) => (
                   <button
-                    key={t}
+                    key={d.date}
                     type="button"
-                    disabled={busy}
-                    onClick={() => { setTime(t); touch() }}
-                    className={`min-h-[52px] min-w-[92px] cursor-pointer rounded-xl border py-1 text-[14.5px] font-semibold ${
-                      busy ? 'cursor-not-allowed border-[#eceff0] bg-[#eceff0] text-[#9aa9a7] line-through' : on ? 'border-brand bg-brand text-white' : 'border-[#cfe2df] bg-white text-ink hover:border-brand'
-                    }`}
+                    onClick={() => { setSelectedDate(d.date); setTime(''); touch() }}
+                    className={`w-[72px] cursor-pointer rounded-2xl border py-2.5 ${selectedDate === d.date ? 'border-brand bg-brand text-white' : 'border-[#cfe2df] bg-white text-ink'}`}
                   >
-                    {t}
-                    <span className="block text-[11px] font-normal">{left <= 0 ? 'đã đủ' : `còn ${left} chỗ`}</span>
+                    <div className="text-[12.5px] font-medium">{d.dow}</div>
+                    <div className="text-[21px] font-extrabold">{d.day}</div>
                   </button>
-                )
-              })}
-            </div>
+                ))}
+              </div>
+            )}
+
+            <HopThongBao tone="error">{slotsError}</HopThongBao>
+
+            {loadingSlots ? (
+              <div className="text-sm text-muted">Đang tải khung giờ...</div>
+            ) : slotsInfo && !slotsInfo.bookingOpen ? (
+              <div className="text-sm text-muted">Chưa mở đặt, mở vào Chủ nhật</div>
+            ) : !doctor || doctor.hasShift === false || (slotsInfo && !slotsInfo.hasShift) || !slotsInfo || slotsInfo.slots.length === 0 ? (
+              <div className="text-sm text-muted">Bác sĩ chưa có ca làm việc trong ngày này.</div>
+            ) : (
+              <div className="flex flex-wrap gap-2.5">
+                {slotsInfo.slots.map((s) => {
+                  const busy = !s.bookable || gioBanCuaToi.has(s.time)
+                  const on = time === s.time
+                  return (
+                    <button
+                      key={s.time}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => { setTime(s.time); touch() }}
+                      className={`min-h-[52px] min-w-[92px] cursor-pointer rounded-xl border py-1 text-[14.5px] font-semibold ${
+                        busy ? 'cursor-not-allowed border-[#eceff0] bg-[#eceff0] text-[#9aa9a7] line-through' : on ? 'border-brand bg-brand text-white' : 'border-[#cfe2df] bg-white text-ink hover:border-brand'
+                      }`}
+                    >
+                      {s.time}
+                      <span className="block text-[11px] font-normal">
+                        {s.full ? 'đã đủ' : !s.bookable ? 'quá giờ' : `còn ${s.remaining} chỗ`}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-4 text-[13px] text-muted"><span>Mỗi khung giờ nhận tối đa {SLOT_CAPACITY} người</span><span>Ô xám gạch ngang: đã đủ người (hoặc bạn đã có lịch giờ đó)</span></div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="ly" className="text-sm font-semibold">Lý do khám (không bắt buộc)</label>
@@ -131,16 +329,20 @@ export default function DatLich() {
         <TheNoiDung className="sticky top-4 flex min-w-0 max-w-[380px] flex-[1_1_300px] flex-col gap-4 p-6">
           <div className="flex items-center gap-2.5"><StepNo n={3} /><div className="text-[17px] font-bold">Xác nhận</div></div>
           <div className="flex flex-col gap-2.5 text-[14.5px]">
-            <Row label="Bệnh nhân" value={patient?.name ?? user?.name ?? ''} />
-            <Row label="Bác sĩ" value={doctor.name} />
-            <Row label="Chuyên khoa" value={doctor.specialty} />
-            <Row label="Ngày" value={`${day.dow}, ${day.date}`} />
+            <Row label="Bệnh nhân" value={user?.name ?? ''} />
+            <Row label="Bác sĩ" value={doctor?.fullName ?? 'Chưa chọn'} />
+            <Row label="Chuyên khoa" value={doctor?.specialty ?? ''} />
+            <Row label="Ngày" value={day ? `${day.dow}, ${day.date}` : 'Chưa chọn'} />
             <Row label="Giờ" value={time || 'Chưa chọn'} />
-            <div className="flex justify-between gap-2.5 border-t border-line pt-2.5"><span className="text-muted">Tiền khám</span><b>{dinhDangTien(doctor.price)}</b></div>
+            <div className="flex justify-between gap-2.5 border-t border-line pt-2.5"><span className="text-muted">Tiền khám</span><b>{dinhDangTien(doctor?.price ?? 0)}</b></div>
           </div>
           <HopThongBao tone="error">{error}</HopThongBao>
-          <Nut disabled={!time || done} onClick={submit}>
-            {done ? (editing ? 'Đã đổi lịch' : 'Đã đặt lịch') : editing ? 'Xác nhận đổi lịch' : 'Xác nhận đặt lịch'}
+          <Nut disabled={!coTheDat} onClick={submit}>
+            {submitting
+              ? 'Đang xử lý...'
+              : done
+                ? editing ? 'Đã đổi lịch' : 'Đã đặt lịch'
+                : editing ? 'Xác nhận đổi lịch' : 'Xác nhận đặt lịch'}
           </Nut>
           {done && (
             <>

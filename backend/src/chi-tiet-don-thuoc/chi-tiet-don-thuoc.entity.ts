@@ -32,8 +32,6 @@ export class ChiTietDonThuoc {
 
   @Column({ name: 'cach_dung', type: 'varchar', length: 255, nullable: true })
   cachDung: string | null;
-
-  // Giá thuốc tại thời điểm kê đơn – chụp lại, không phụ thuộc giá hiện tại
   @Column({
     name: 'don_gia',
     type: 'decimal',

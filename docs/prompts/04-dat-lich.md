@@ -25,7 +25,7 @@ Ví dụ `08:00–11:30`, 30 phút → `08:00, 08:30, ..., 11:00` (7 khung). `13
 
 ## 3. Các kiểm tra khi đặt hoặc đổi (đúng thứ tự, mỗi lỗi 1 câu tiếng Việt rõ ràng)
 1. Bác sĩ tồn tại và không bị khóa.
-2. Ngày không ở quá khứ và không quá 14 ngày tới (hằng số `SO_NGAY_DAT_TOI_DA = 14`, tính từ `bayGio()`).
+2. Ngày không ở quá khứ và không sau `ngayDatToiDa(homNay)` (tuần sau mở đặt vào Chủ nhật; thứ 5 và thứ 6 là lúc bác sĩ báo nghỉ, quản trị chốt lịch).
 3. Bác sĩ **có ca `LAM` trong ngày đó** và `time` đúng là 1 khung do `sinhKhungGio` sinh ra từ ca ấy. Không thì 409 `Bác sĩ không có lịch làm việc vào giờ này.`
 4. Khung giờ chưa qua và còn cách bây giờ ≥ 30 phút (`Khung giờ này đã qua hoặc quá sát giờ khám.`).
 5. Trong **1 transaction**: khóa dòng `bac_si` (`SELECT ... FOR UPDATE`, TypeORM `lock: { mode: 'pessimistic_write' }`), đếm lịch có `trang_thai` khác `DA_HUY` và khác `KHONG_DEN` của đúng bác sĩ + ngày + giờ. Đủ 3 thì 409 `Khung giờ này đã đủ 3 người đặt. Vui lòng chọn giờ khác.`

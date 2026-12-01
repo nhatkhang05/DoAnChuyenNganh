@@ -1,13 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
+import { layThongBaoLoi } from '../api/client'
+import { nguoiDungTuApi } from '../api/chuyen-doi'
+import { dangKyApi, datLaiMatKhauApi, xacNhanOtpApi } from '../api/xac-thuc'
 import BieuTuong, { type TenBieuTuong } from '../components/BieuTuong'
 import { TruongNhap, lopONhap, HopThongBao } from '../components/bieu-mau'
 import KhuVucOtp from '../components/KhuVucOtp'
 import { Nut } from '../components/thanh-phan-chung'
-import { OTP_CONFIG } from '../config'
+import { DEFAULT_PASSWORD, OTP_CONFIG } from '../config'
 import { DEMO_TOOLS } from '../env'
+import { chiLaySo } from '../lib/kiem-tra'
 import { trangChuTheoVaiTro } from '../lib/vai-tro'
-import { useClinic } from '../store/useClinic'
+import { useSession } from '../phien/useSession'
 import type { Role } from '../types'
 
 const tinhNang: { icon: TenBieuTuong; title: string; sub: string }[] = [
@@ -22,15 +26,14 @@ const cardClass = 'shadow-card flex flex-col gap-4 rounded-[22px] bg-white p-[32
 const backButtonClass = 'min-h-[44px] w-full cursor-pointer rounded-xl border border-[#cfe2df] bg-white text-[14px] font-bold text-ink hover:bg-soft'
 
 export default function DangNhap() {
-  const { nguoiDung: user, db, dangNhap, dangKy, xacNhanOtpDangKy, datLaiMatKhau } = useClinic()
+  const { user, dangTai, thongBaoHetPhien, xoaThongBaoHetPhien, login, datPhien } = useSession()
   const [cheDo, setCheDo] = useState<CheDo>('login')
   const [loi, setLoi] = useState('')
   const [thongBao, setThongBao] = useState('')
-
+  const [dangXuLy, setDangXuLy] = useState(false)
 
   const [tenDangNhap, setTenDangNhap] = useState('')
   const [matKhau, setMatKhau] = useState('')
-
 
   const [dkHoTen, setDkHoTen] = useState('')
   const [dkSdt, setDkSdt] = useState('')
@@ -41,59 +44,117 @@ export default function DangNhap() {
   const [dkMatKhau, setDkMatKhau] = useState('')
   const [dkXacNhan, setDkXacNhan] = useState('')
 
-
   const [qmkEmail, setQmkEmail] = useState('')
   const [qmkOtp, setQmkOtp] = useState('')
   const [mkMoi, setMkMoi] = useState('')
   const [mkXacNhan, setMkXacNhan] = useState('')
+
+  if (dangTai) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-page text-sm text-muted">
+        Đang kiểm tra phiên đăng nhập...
+      </div>
+    )
+  }
 
   if (user) return <Navigate to={trangChuTheoVaiTro(user.role)} replace />
 
   const chuyenCheDo = (next: CheDo) => {
     setLoi('')
     setThongBao('')
+    xoaThongBaoHetPhien()
     setCheDo(next)
   }
 
-  const xuLyDangNhap = (e: FormEvent) => {
+  const xuLyDangNhap = async (e: FormEvent) => {
     e.preventDefault()
-    setLoi(dangNhap(tenDangNhap, matKhau) ?? '')
-  }
-
-  const xacThucGmail = () => {
-    const err = xacNhanOtpDangKy(dkEmail, dkOtp)
-    setLoi(err ?? '')
-    if (!err) setDkDaXacThuc(true)
-  }
-
-  const xuLyDangKy = (e: FormEvent) => {
-    e.preventDefault()
-    const err = dangKy({ name: dkHoTen, phone: dkSdt, email: dkEmail, username: dkTenDN, password: dkMatKhau, confirm: dkXacNhan })
-    setLoi(err ?? '') // thành công thì user có giá trị và tự chuyển sang trang bệnh nhân
-  }
-
-  const xuLyDoiMatKhau = (e: FormEvent) => {
-    e.preventDefault()
-    const err = datLaiMatKhau(qmkEmail, qmkOtp, mkMoi, mkXacNhan)
-    if (err) {
-      setLoi(err)
-      return
+    if (dangXuLy) return
+    setLoi('')
+    setThongBao('')
+    xoaThongBaoHetPhien()
+    setDangXuLy(true)
+    try {
+      await login(tenDangNhap, matKhau)
+    } catch (err) {
+      setLoi(layThongBaoLoi(err))
+    } finally {
+      setDangXuLy(false)
     }
-    setTenDangNhap('')
-    setMatKhau('')
-    setQmkOtp('')
-    setMkMoi('')
-    setMkXacNhan('')
-    chuyenCheDo('login')
-    setThongBao('Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới.')
   }
 
-  // Chỉ để chạy thử: mỗi vai trò gợi ý 1 tài khoản để điền nhanh vào form đăng nhập
+  const xacThucGmail = async () => {
+    if (dangXuLy) return
+    setLoi('')
+    setDangXuLy(true)
+    try {
+      await xacNhanOtpApi(dkEmail.trim().toLowerCase(), dkOtp)
+      setDkDaXacThuc(true)
+    } catch (err) {
+      setLoi(layThongBaoLoi(err))
+    } finally {
+      setDangXuLy(false)
+    }
+  }
+
+  const xuLyDangKy = async (e: FormEvent) => {
+    e.preventDefault()
+    if (dangXuLy) return
+    setLoi('')
+    setDangXuLy(true)
+    try {
+      const kq = await dangKyApi({
+        hoTen: dkHoTen,
+        soDienThoai: chiLaySo(dkSdt),
+        email: dkEmail,
+        tenDangNhap: dkTenDN,
+        matKhau: dkMatKhau,
+        xacNhanMatKhau: dkXacNhan,
+        code: dkOtp,
+      })
+      datPhien(kq.token, nguoiDungTuApi(kq.user))
+    } catch (err) {
+      setLoi(layThongBaoLoi(err))
+    } finally {
+      setDangXuLy(false)
+    }
+  }
+
+  const xuLyDoiMatKhau = async (e: FormEvent) => {
+    e.preventDefault()
+    if (dangXuLy) return
+    setLoi('')
+    setDangXuLy(true)
+    try {
+      await datLaiMatKhauApi({
+        email: qmkEmail,
+        code: qmkOtp,
+        matKhauMoi: mkMoi,
+        xacNhan: mkXacNhan,
+      })
+      setTenDangNhap('')
+      setMatKhau('')
+      setQmkOtp('')
+      setMkMoi('')
+      setMkXacNhan('')
+      chuyenCheDo('login')
+      setThongBao('Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới.')
+    } catch (err) {
+      setLoi(layThongBaoLoi(err))
+    } finally {
+      setDangXuLy(false)
+    }
+  }
+
+  // Chỉ để chạy thử: các tài khoản mẫu khớp dữ liệu seed của backend
   void (DEMO_TOOLS
-    ? (['patient', 'receptionist', 'doctor', 'pharmacist', 'cashier', 'admin'] as Role[]).flatMap((role) => {
-      const acc = db.accounts.find((a) => a.role === role && !a.locked)
-      return acc ? [{ role, username: acc.username, password: acc.password }] : []
-    })
+    ? ([
+        { role: 'patient', username: 'benhnhan', password: DEFAULT_PASSWORD },
+        { role: 'receptionist', username: 'letan', password: DEFAULT_PASSWORD },
+        { role: 'doctor', username: 'bacsi', password: DEFAULT_PASSWORD },
+        { role: 'pharmacist', username: 'duocsi', password: DEFAULT_PASSWORD },
+        { role: 'cashier', username: 'thungan', password: DEFAULT_PASSWORD },
+        { role: 'admin', username: 'admin', password: DEFAULT_PASSWORD },
+      ] as { role: Role; username: string; password: string }[])
     : [])
 
   return (
@@ -150,6 +211,7 @@ export default function DangNhap() {
                   onChange={(e) => setTenDangNhap(e.target.value)}
                   placeholder="Nhập tên đăng nhập hoặc Gmail"
                   autoComplete="username"
+                  disabled={dangXuLy}
                   className={`${lopONhap} min-h-[48px] text-[15px]`}
                 />
               </TruongNhap>
@@ -160,6 +222,7 @@ export default function DangNhap() {
                   <button
                     type="button"
                     onClick={() => chuyenCheDo('forgot')}
+                    disabled={dangXuLy}
                     className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-bold text-brand hover:underline"
                   >
                     Quên mật khẩu?
@@ -172,14 +235,17 @@ export default function DangNhap() {
                   onChange={(e) => setMatKhau(e.target.value)}
                   placeholder="••••••••"
                   autoComplete="current-password"
+                  disabled={dangXuLy}
                   className={`${lopONhap} min-h-[48px] text-[15px]`}
                 />
               </div>
 
-              <HopThongBao tone="error">{loi}</HopThongBao>
+              <HopThongBao tone="error">{loi || thongBaoHetPhien}</HopThongBao>
 
-              <Nut type="submit" className="min-h-12 text-[15.5px]">Đăng nhập</Nut>
-              <Nut type="button" variant="light" onClick={() => chuyenCheDo('register')} className="min-h-12 text-[15.5px]">
+              <Nut type="submit" disabled={dangXuLy} className="min-h-12 text-[15.5px]">
+                {dangXuLy ? 'Đang xử lý...' : 'Đăng nhập'}
+              </Nut>
+              <Nut type="button" variant="light" disabled={dangXuLy} onClick={() => chuyenCheDo('register')} className="min-h-12 text-[15.5px]">
                 Đăng ký tài khoản bệnh nhân
               </Nut>
             </form>
@@ -194,10 +260,10 @@ export default function DangNhap() {
 
               <div className="grid grid-cols-2 gap-3">
                 <TruongNhap label="Họ và tên bệnh nhân">
-                  <input value={dkHoTen} onChange={(e) => setDkHoTen(e.target.value)} autoComplete="name" className={lopONhap} />
+                  <input value={dkHoTen} onChange={(e) => setDkHoTen(e.target.value)} autoComplete="name" disabled={dangXuLy} className={lopONhap} />
                 </TruongNhap>
                 <TruongNhap label="Số điện thoại">
-                  <input value={dkSdt} onChange={(e) => setDkSdt(e.target.value)} inputMode="tel" placeholder="0901 234 567" className={lopONhap} />
+                  <input value={dkSdt} onChange={(e) => setDkSdt(e.target.value)} inputMode="tel" placeholder="0901 234 567" disabled={dangXuLy} className={lopONhap} />
                 </TruongNhap>
               </div>
 
@@ -215,25 +281,27 @@ export default function DangNhap() {
               {dkDaXacThuc ? (
                 <HopThongBao tone="success">✓ Gmail đã được xác thực.</HopThongBao>
               ) : (
-                <Nut type="button" variant="light" disabled={dkOtp.length !== OTP_CONFIG.length} onClick={xacThucGmail}>
-                  Xác thực Gmail
+                <Nut type="button" variant="light" disabled={dangXuLy || dkOtp.length !== OTP_CONFIG.length} onClick={xacThucGmail}>
+                  {dangXuLy ? 'Đang xử lý...' : 'Xác thực Gmail'}
                 </Nut>
               )}
 
               <TruongNhap label="Tên đăng nhập" hint="4-30 ký tự: chữ thường không dấu, số, dấu chấm hoặc gạch dưới.">
-                <input value={dkTenDN} onChange={(e) => setDkTenDN(e.target.value)} autoComplete="username" className={lopONhap} />
+                <input value={dkTenDN} onChange={(e) => setDkTenDN(e.target.value)} autoComplete="username" disabled={dangXuLy} className={lopONhap} />
               </TruongNhap>
               <TruongNhap label="Mật khẩu" hint="Ít nhất 6 ký tự.">
-                <input type="password" value={dkMatKhau} onChange={(e) => setDkMatKhau(e.target.value)} autoComplete="new-password" className={lopONhap} />
+                <input type="password" value={dkMatKhau} onChange={(e) => setDkMatKhau(e.target.value)} autoComplete="new-password" disabled={dangXuLy} className={lopONhap} />
               </TruongNhap>
               <TruongNhap label="Xác nhận mật khẩu">
-                <input type="password" value={dkXacNhan} onChange={(e) => setDkXacNhan(e.target.value)} autoComplete="new-password" className={lopONhap} />
+                <input type="password" value={dkXacNhan} onChange={(e) => setDkXacNhan(e.target.value)} autoComplete="new-password" disabled={dangXuLy} className={lopONhap} />
               </TruongNhap>
 
               <HopThongBao tone="error">{loi}</HopThongBao>
 
-              <Nut type="submit" disabled={!dkDaXacThuc} className="min-h-[46px]">Đăng ký tài khoản</Nut>
-              <button type="button" onClick={() => chuyenCheDo('login')} className={backButtonClass}>
+              <Nut type="submit" disabled={dangXuLy || !dkDaXacThuc} className="min-h-[46px]">
+                {dangXuLy ? 'Đang xử lý...' : 'Đăng ký tài khoản'}
+              </Nut>
+              <button type="button" disabled={dangXuLy} onClick={() => chuyenCheDo('login')} className={backButtonClass}>
                 Đã có tài khoản? Quay lại đăng nhập
               </button>
             </form>
@@ -257,16 +325,18 @@ export default function DangNhap() {
               />
 
               <TruongNhap label="Mật khẩu mới" hint="Ít nhất 6 ký tự.">
-                <input type="password" value={mkMoi} onChange={(e) => setMkMoi(e.target.value)} autoComplete="new-password" className={lopONhap} />
+                <input type="password" value={mkMoi} onChange={(e) => setMkMoi(e.target.value)} autoComplete="new-password" disabled={dangXuLy} className={lopONhap} />
               </TruongNhap>
               <TruongNhap label="Nhập lại mật khẩu mới">
-                <input type="password" value={mkXacNhan} onChange={(e) => setMkXacNhan(e.target.value)} autoComplete="new-password" className={lopONhap} />
+                <input type="password" value={mkXacNhan} onChange={(e) => setMkXacNhan(e.target.value)} autoComplete="new-password" disabled={dangXuLy} className={lopONhap} />
               </TruongNhap>
 
               <HopThongBao tone="error">{loi}</HopThongBao>
 
-              <Nut type="submit" disabled={qmkOtp.length !== OTP_CONFIG.length} className="min-h-[46px]">Xác nhận đổi mật khẩu</Nut>
-              <button type="button" onClick={() => chuyenCheDo('login')} className={backButtonClass}>
+              <Nut type="submit" disabled={dangXuLy || qmkOtp.length !== OTP_CONFIG.length} className="min-h-[46px]">
+                {dangXuLy ? 'Đang xử lý...' : 'Xác nhận đổi mật khẩu'}
+              </Nut>
+              <button type="button" disabled={dangXuLy} onClick={() => chuyenCheDo('login')} className={backButtonClass}>
                 Quay lại màn hình đăng nhập
               </button>
             </form>

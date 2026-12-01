@@ -1,33 +1,22 @@
-// Các luật về lịch khám, viết thành hàm thuần (không đụng database) để dễ test và dễ giải thích.
-// Giờ luôn là chuỗi 'HH:MM' (nhận cả 'HH:MM:SS' từ cột TIME của MySQL).
 
 export const SUC_CHUA_KHUNG = 3; // mỗi khung giờ của 1 bác sĩ nhận tối đa 3 bệnh nhân
 export const SO_PHUT_TRE_TOI_DA = 30; // đến trễ quá 30 phút so với giờ hẹn thì không nhận như bình thường
-export const SO_PHUT_DAT_TRUOC_TOI_THIEU = 30; // chỉ đặt được khung còn cách bây giờ ít nhất 30 phút
-
-/** 'HH:MM' hoặc 'HH:MM:SS' -> số phút từ 00:00. Ví dụ '09:30' -> 570. */
+export const SO_PHUT_DAT_TRUOC_TOI_THIEU = 30;
 export function gioSangPhut(gio: string): number {
   const [h, p] = gio.split(':');
   return Number(h) * 60 + Number(p);
 }
 
-/** Số phút -> 'HH:MM'. Ví dụ 570 -> '09:30'. */
 export function phutSangGio(phut: number): string {
   const h = Math.floor(phut / 60);
   const p = phut % 60;
   return `${String(h).padStart(2, '0')}:${String(p).padStart(2, '0')}`;
 }
 
-/** Chuẩn hóa 'HH:MM:SS' về 'HH:MM'. */
 export function chuanHoaGio(gio: string): string {
   return phutSangGio(gioSangPhut(gio));
 }
 
-/**
- * Sinh các khung giờ từ 1 ca làm việc.
- * Ví dụ ('08:00', '11:30', 30) -> 08:00, 08:30, ..., 11:00 (7 khung).
- * Khung cuối phải kết thúc không quá giờ kết thúc ca.
- */
 export function sinhKhungGio(gioBatDau: string, gioKetThuc: string, thoiLuongPhut: number): string[] {
   const ketQua: string[] = [];
   if (thoiLuongPhut <= 0) return ketQua;
@@ -90,4 +79,27 @@ export function chonKhungGanNhat(danhSach: KhungConCho[], bayGio: string, thoiLu
 export function khungConDatDuoc(gioKhung: string, daDat: number, bayGio: string): boolean {
   if (daDat >= SUC_CHUA_KHUNG) return false;
   return gioSangPhut(gioKhung) - gioSangPhut(bayGio) >= SO_PHUT_DAT_TRUOC_TOI_THIEU;
+}
+
+/**
+ * Tính ngày xa nhất bệnh nhân được phép đặt lịch (dạng 'YYYY-MM-DD', không phụ thuộc múi giờ máy).
+ * - Thứ Hai đến thứ Bảy: ngày xa nhất = Chủ nhật của tuần này.
+ * - Chủ nhật: ngày xa nhất = Chủ nhật của tuần kế tiếp (+7 ngày).
+ */
+export function ngayDatToiDa(homNay: string): string {
+  const [nam, thang, ng] = homNay.split('-').map(Number);
+  const thu = new Date(Date.UTC(nam, thang - 1, ng)).getUTCDay(); // 0 = Chủ nhật
+  const dich = new Date(Date.UTC(nam, thang - 1, ng + (7 - thu)));
+  const y = dich.getUTCFullYear();
+  const m = String(dich.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dich.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** Kiểm tra chuỗi ngày đúng định dạng YYYY-MM-DD và có thật trên lịch. */
+export function laNgayHopLe(ngay: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ngay)) return false;
+  const [nam, thang, ng] = ngay.split('-').map(Number);
+  const dt = new Date(nam, thang - 1, ng);
+  return dt.getFullYear() === nam && dt.getMonth() === thang - 1 && dt.getDate() === ng;
 }

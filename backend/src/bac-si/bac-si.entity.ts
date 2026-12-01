@@ -13,7 +13,6 @@ import { ChuyenKhoa } from '../chuyen-khoa/chuyen-khoa.entity.js';
 import { LichHen } from '../lich-hen/lich-hen.entity.js';
 import { LichLamViec } from '../lich-lam-viec/lich-lam-viec.entity.js';
 
-// Transformer đổi string DECIMAL(12,0) từ DB sang number trong code
 const decimalTransformer = {
   to: (v: number) => v,
   from: (v: string) => Number(v),

@@ -1,19 +1,69 @@
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+// Danh sách mọi thao tác mà giao diện được phép gọi. Mỗi thao tác là 1 hàm trong store/domain/.
+import { createContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DEMO_TOOLS } from '../env'
 import { taoDuLieuMau } from '../data/du-lieu-mau'
-import type { ClinicDB } from '../types'
-import { ClinicContext, type ClinicStore, type Reply } from './clinicContext'
+import type { Account, ClinicDB, DoctorView, OtpPurpose, PaymentMethod } from '../types'
 import { clearSavedDb, DB_KEY, loadDb, saveDb } from './db'
 import * as quanTri from './domain/quan-tri'
+import type { NhanVienInput, BacSiInput, ThuocInput } from './domain/quan-tri'
 import * as dangNhapDomain from './domain/dang-nhap'
+import type { DangKyInput } from './domain/dang-nhap'
 import * as thanhToanDomain from './domain/thanh-toan'
 import * as datLichDomain from './domain/dat-lich'
+import type { DatLichInput } from './domain/dat-lich'
 import * as khamBenhDomain from './domain/kham-benh'
+import type { KhamInput, SuaBenhAnInput } from './domain/kham-benh'
 import * as duocSiDomain from './domain/duoc-si'
 import * as leTanDomain from './domain/le-tan'
+import type { BenhNhanInput, VangLaiInput } from './domain/le-tan'
 import type { Outcome } from './result'
 import { doctorViews, sessionUser } from './selectors'
+
+export type Failure = string | null
+
+export type Reply<T> = { error: string } | { value: T }
+
+export interface ClinicStore {
+  db: ClinicDB
+  nguoiDung: Account | null
+  danhSachBacSi: DoctorView[]
+
+  dangNhap: (identifier: string, password: string) => Failure
+  dangXuat: () => void
+  guiOtp: (email: string, purpose: OtpPurpose) => Reply<string>
+  xacNhanOtpDangKy: (email: string, code: string) => Failure
+  dangKy: (input: DangKyInput) => Failure
+  datLaiMatKhau: (email: string, code: string, newPassword: string, confirm: string) => Failure
+
+  datLich: (input: DatLichInput) => Failure
+  doiLich: (id: number, input: DatLichInput) => Failure
+  huyLich: (id: number) => Failure
+
+  xacNhanDaDen: (id: number) => Reply<number>
+  dangKyVangLai: (input: VangLaiInput) => Reply<number>
+  capNhatBenhNhan: (id: number, input: BenhNhanInput) => Failure
+  capNhatLuotKham: (id: number, doctorId: number, reason: string) => Failure
+
+  ketThucKham: (input: KhamInput) => Failure
+  suaBenhAn: (input: SuaBenhAnInput) => Failure
+
+  tinhTienThuoc: (prescriptionId: number) => Failure
+  giaoThuoc: (prescriptionId: number) => Failure
+
+  thanhToanHoaDon: (invoiceId: number, method: PaymentMethod) => Failure
+
+  taoTaiKhoanNhanVien: (input: NhanVienInput) => Failure
+  khoaMoKhoa: (accountId: number) => Failure
+  xoaTaiKhoan: (accountId: number) => Failure
+  capNhatBacSi: (input: BacSiInput) => Failure
+  luuThuoc: (input: ThuocInput) => Failure
+  batTatThuoc: (medicineId: number) => Failure
+
+  resetDemoData: () => void
+}
+
+export const ClinicContext = createContext<ClinicStore | null>(null)
 
 export function ClinicProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<ClinicDB>(loadDb)

@@ -9,7 +9,6 @@ export class ChuyenKhoa {
   @Column({ name: 'ten_chuyen_khoa', length: 100, unique: true })
   tenChuyenKhoa: string;
 
-  // FALSE = ngưng dùng (không xóa vật lý)
   @Column({ name: 'hoat_dong', default: true })
   hoatDong: boolean;
 
