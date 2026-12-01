@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Not, Repository } from 'typeorm';
+import { DataSource, In, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { LichHen, LoaiDat, TrangThaiLichHen } from './lich-hen.entity.js';
 import { BenhNhan } from '../benh-nhan/benh-nhan.entity.js';
 import { BacSi } from '../bac-si/bac-si.entity.js';
@@ -18,6 +18,7 @@ import {
   chuanHoaGio,
   gioSangPhut,
   khungConDatDuoc,
+  kiemTraGioiHanDatLich,
   laNgayHopLe,
   ngayDatToiDa,
   sinhKhungGio,
@@ -297,21 +298,16 @@ export class LichHenService {
     lichId?: number,
   ) {
     return this.dataSource.transaction(async (em) => {
-      // Luôn khóa dòng bác sĩ TRƯỚC rồi mới đọc/khóa lịch cũ để tránh deadlock với baoNghiCa
+      // Khóa theo thứ tự cố định: bac_si -> benh_nhan -> lich_hen để tránh deadlock và chặn đặt trùng song song
       await em.findOne(BacSi, {
         where: { id: dto.doctorId },
         lock: { mode: 'pessimistic_write' },
       });
 
-      // Kiểm tra lại trong transaction đề phòng quản trị viên vừa khóa bác sĩ
-      const bacSiTrongTx = await em.findOne(BacSi, {
-        where: { id: dto.doctorId },
-        relations: { taiKhoan: true },
+      await em.findOne(BenhNhan, {
+        where: { id: benhNhanId },
+        lock: { mode: 'pessimistic_write' },
       });
-      if (!bacSiTrongTx) throw new NotFoundException('Không tìm thấy bác sĩ này.');
-      if (bacSiTrongTx.taiKhoan?.trangThai === TrangThaiTaiKhoan.LOCKED) {
-        throw new BadRequestException('Bác sĩ này hiện không nhận lịch. Vui lòng chọn bác sĩ khác.');
-      }
 
       let lichCu: LichHen | null = null;
       if (lichId !== undefined) {
@@ -328,7 +324,16 @@ export class LichHenService {
         }
       }
 
-      // Kiểm tra lại ngay trong transaction (sau khi khóa bác sĩ) rằng ca LAM vẫn còn chứa khung giờ này
+      // Kiểm tra lại trong transaction đề phòng quản trị viên vừa khóa bác sĩ hoặc đổi ca sang NGHI
+      const bacSiTrongTx = await em.findOne(BacSi, {
+        where: { id: dto.doctorId },
+        relations: { taiKhoan: true },
+      });
+      if (!bacSiTrongTx) throw new NotFoundException('Không tìm thấy bác sĩ này.');
+      if (bacSiTrongTx.taiKhoan?.trangThai === TrangThaiTaiKhoan.LOCKED) {
+        throw new BadRequestException('Bác sĩ này hiện không nhận lịch. Vui lòng chọn bác sĩ khác.');
+      }
+
       const cacCaTrongTx = await em.find(LichLamViec, {
         where: { bacSiId: dto.doctorId, ngay: dto.date, trangThai: TrangThaiCa.LAM },
       });
@@ -341,19 +346,7 @@ export class LichHenService {
 
       const dieuKienBoQua = lichCu ? { id: Not(lichCu.id) } : {};
 
-      const soDaDat = await em.count(LichHen, {
-        where: {
-          bacSiId: dto.doctorId,
-          ngayKham: dto.date,
-          gioKham: gioKhung,
-          trangThai: Not(In([TrangThaiLichHen.DA_HUY, TrangThaiLichHen.KHONG_DEN])),
-          ...dieuKienBoQua,
-        },
-      });
-      if (soDaDat >= SUC_CHUA_KHUNG) {
-        throw new ConflictException(`Khung giờ này đã đủ ${SUC_CHUA_KHUNG} người đặt. Vui lòng chọn giờ khác.`);
-      }
-
+      // Thứ tự báo lỗi: trùng giờ -> cùng bác sĩ/ngày -> mỗi ngày -> tổng sắp tới -> khung giờ đủ chỗ
       const soTrung = await em.count(LichHen, {
         where: {
           benhNhanId,
@@ -365,6 +358,57 @@ export class LichHenService {
       });
       if (soTrung > 0) {
         throw new ConflictException('Bạn đã có một lịch khám khác vào đúng ngày giờ này.');
+      }
+
+      const trangThaiTinhGioiHan = In([
+        TrangThaiLichHen.DA_DAT,
+        TrangThaiLichHen.DA_DEN,
+        TrangThaiLichHen.DANG_KHAM,
+      ]);
+      const homNay = this.thoiGian.homNay();
+
+      const cungBacSiTrongNgay = await em.count(LichHen, {
+        where: {
+          benhNhanId,
+          bacSiId: dto.doctorId,
+          ngayKham: dto.date,
+          trangThai: trangThaiTinhGioiHan,
+          ...dieuKienBoQua,
+        },
+      });
+      const trongNgay = await em.count(LichHen, {
+        where: {
+          benhNhanId,
+          ngayKham: dto.date,
+          trangThai: trangThaiTinhGioiHan,
+          ...dieuKienBoQua,
+        },
+      });
+      const sapToi = await em.count(LichHen, {
+        where: {
+          benhNhanId,
+          ngayKham: MoreThanOrEqual(homNay),
+          trangThai: trangThaiTinhGioiHan,
+          ...dieuKienBoQua,
+        },
+      });
+
+      const loiGioiHan = kiemTraGioiHanDatLich({ cungBacSiTrongNgay, trongNgay, sapToi });
+      if (loiGioiHan) {
+        throw new ConflictException(loiGioiHan);
+      }
+
+      const soDaDat = await em.count(LichHen, {
+        where: {
+          bacSiId: dto.doctorId,
+          ngayKham: dto.date,
+          gioKham: gioKhung,
+          trangThai: Not(In([TrangThaiLichHen.DA_HUY, TrangThaiLichHen.KHONG_DEN])),
+          ...dieuKienBoQua,
+        },
+      });
+      if (soDaDat >= SUC_CHUA_KHUNG) {
+        throw new ConflictException(`Khung giờ này đã đủ ${SUC_CHUA_KHUNG} người đặt. Vui lòng chọn giờ khác.`);
       }
 
       const lyDo = dto.reason?.trim() || null;

@@ -36,12 +36,22 @@ export interface DuLieuTaoTaiKhoan {
   role: Role
   specialty?: string
   price?: number
+  title?: string
+  position?: string
+  strengths?: string
+  experienceYears?: number
+  intro?: string
 }
 
 export interface DuLieuCapNhatBacSi {
   fullName?: string
   specialty?: string
   price?: number
+  title?: string | null
+  position?: string | null
+  strengths?: string | null
+  experienceYears?: number | null
+  intro?: string | null
 }
 
 export interface ThuocQuanTri {
@@ -188,6 +198,11 @@ export async function taoTaiKhoanApi(duLieu: DuLieuTaoTaiKhoan): Promise<TaiKhoa
   if (duLieu.role === 'doctor') {
     body.specialty = duLieu.specialty
     if (duLieu.price !== undefined) body.price = duLieu.price
+    if (duLieu.title?.trim()) body.title = duLieu.title.trim()
+    if (duLieu.position?.trim()) body.position = duLieu.position.trim()
+    if (duLieu.strengths?.trim()) body.strengths = duLieu.strengths.trim()
+    if (duLieu.experienceYears !== undefined) body.experienceYears = duLieu.experienceYears
+    if (duLieu.intro?.trim()) body.intro = duLieu.intro.trim()
   }
   const kq = await goiApi<TaiKhoanApi>('POST', '/admin/accounts', body)
   return chuyenTaiKhoan(kq)
@@ -208,6 +223,11 @@ export async function capNhatBacSiApi(id: number, duLieu: DuLieuCapNhatBacSi) {
     specialtyId: number | null
     specialty: string
     price: number | string
+    title: string | null
+    position: string | null
+    strengths: string | null
+    experienceYears: number | null
+    intro: string | null
   }>('PATCH', `/admin/doctors/${id}`, duLieu)
   return {
     ...kq,

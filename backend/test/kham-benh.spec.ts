@@ -16,6 +16,7 @@ import { KhamBenhService } from '../src/kham-benh/kham-benh.service.js';
 import { KhamBenhController } from '../src/kham-benh/kham-benh.controller.js';
 import { RolesGuard } from '../src/auth/roles.guard.js';
 import { LichHen, LoaiDat, TrangThaiLichHen } from '../src/lich-hen/lich-hen.entity.js';
+import { BacSi } from '../src/bac-si/bac-si.entity.js';
 import { PhieuKham } from '../src/phieu-kham/phieu-kham.entity.js';
 import { DonThuoc, TrangThaiDonThuoc } from '../src/don-thuoc/don-thuoc.entity.js';
 import { ChiTietDonThuoc } from '../src/chi-tiet-don-thuoc/chi-tiet-don-thuoc.entity.js';
@@ -162,6 +163,7 @@ function taoMoiTruong(cauHinh: {
   let idDonTiep = danhSachDon.reduce((m, x) => Math.max(m, x.id), 0) + 1;
   let idCtTiep = danhSachChiTiet.reduce((m, x) => Math.max(m, x.id), 0) + 1;
   let idHdTiep = danhSachHoaDon.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+  const khoaCalls: Array<{ entity: unknown; options: unknown }> = [];
 
   function ganQuanHeLich(
     lh: LichBoNho,
@@ -194,7 +196,12 @@ function taoMoiTruong(cauHinh: {
     return danhSachLich
       .filter((lh) => {
         if (where.bacSiId !== undefined && lh.bacSiId !== where.bacSiId) return false;
-        if (where.trangThai !== undefined && lh.trangThai !== where.trangThai) return false;
+        if (where.trangThai !== undefined) {
+          if (typeof where.trangThai === 'string' && lh.trangThai !== where.trangThai) return false;
+          if (where.trangThai?._type === 'in' && !(where.trangThai._value as TrangThaiLichHen[]).includes(lh.trangThai)) {
+            return false;
+          }
+        }
         if (where.benhNhanId?._type === 'in' && !(where.benhNhanId._value as number[]).includes(lh.benhNhanId)) {
           return false;
         }
@@ -251,7 +258,12 @@ function taoMoiTruong(cauHinh: {
       const snapHd = danhSachHoaDon.map((x) => ({ ...x }));
 
       const em = {
-        findOne: vi.fn(async (entity: unknown, opts: { where: { id?: number; lichHenId?: number } }) => {
+        findOne: vi.fn(async (entity: unknown, opts: { where: { id?: number; lichHenId?: number }; lock?: { mode: string } }) => {
+          if (opts.lock?.mode) khoaCalls.push({ entity, options: opts });
+          if (entity === BacSi) {
+            const bs = danhSachBacSi.find((b) => b.id === opts.where.id);
+            return bs ? { ...bs } : null;
+          }
           if (entity === LichHen) {
             const lh = danhSachLich.find((x) => x.id === opts.where.id);
             return lh ? { ...lh } : null;
@@ -262,12 +274,24 @@ function taoMoiTruong(cauHinh: {
           }
           return null;
         }),
-        find: vi.fn(async (entity: unknown, opts: { where: { id?: { _value: number[] } } }) => {
+        find: vi.fn(async (entity: unknown, opts: { where: Record<string, any> }) => {
           if (entity === Thuoc) {
             const ids = opts.where.id?._value ?? [];
             return danhSachThuoc.filter((t) => ids.includes(t.id)).map((t) => ({ ...t }));
           }
+          if (entity === LichHen) {
+            return locLich(opts.where);
+          }
           return [];
+        }),
+        update: vi.fn(async (entity: unknown, where: { id: number; trangThai?: TrangThaiLichHen }, patch: Partial<LichBoNho>) => {
+          if (entity !== LichHen) return { affected: 0 };
+          const idx = danhSachLich.findIndex(
+            (x) => x.id === where.id && (where.trangThai === undefined || x.trangThai === where.trangThai),
+          );
+          if (idx < 0) return { affected: 0 };
+          danhSachLich[idx] = { ...danhSachLich[idx], ...patch };
+          return { affected: 1 };
         }),
         create: vi.fn((_entity: unknown, data: Record<string, any>) => ({ id: 0, ...data })),
         save: vi.fn(async (entity: unknown, duLieu: any) => {
@@ -344,6 +368,7 @@ function taoMoiTruong(cauHinh: {
     repoLichHen,
     danhSachBacSi,
     danhSachThuoc,
+    khoaCalls,
     getState: () => ({
       danhSachLich,
       danhSachPhieu,
@@ -415,10 +440,11 @@ describe('KhamBenhService – Bước 6a', () => {
       'Lê Thị C',
       'Nguyễn Văn A',
     ]);
+    expect(hangCho.every((x) => x.status === 'waiting')).toBe(true);
     // A có priorityTime 09:30 > giờ hiện tại 09:15 -> waiting = true
-    expect(hangCho[3]).toMatchObject({ priorityTime: '09:30', waiting: true, lastVisit: null });
+    expect(hangCho[3]).toMatchObject({ priorityTime: '09:30', waiting: true, status: 'waiting', lastVisit: null });
     // C là vãng lai, priorityTime 09:10 <= 09:15 -> waiting = false
-    expect(hangCho[2]).toMatchObject({ walkIn: true, priorityTime: '09:10', waiting: false });
+    expect(hangCho[2]).toMatchObject({ walkIn: true, priorityTime: '09:10', waiting: false, status: 'waiting' });
     // B có lastVisit từ bác sĩ 2
     expect(hangCho[0].lastVisit).toEqual({
       date: '2026-11-10',
@@ -447,6 +473,7 @@ describe('KhamBenhService – Bước 6a', () => {
       ],
     });
 
+    await svc.goiVaoKham(10, 11);
     const kq = await svc.ketThucKham(
       10,
       {
@@ -500,6 +527,7 @@ describe('KhamBenhService – Bước 6a', () => {
       ],
     });
 
+    await svc.goiVaoKham(10, 11);
     const kq = await svc.ketThucKham(
       10,
       { symptom: 'Khám tổng quát', diagnosis: 'Bình thường' },
@@ -535,9 +563,17 @@ describe('KhamBenhService – Bước 6a', () => {
       svc.ketThucKham(3, { symptom: 'Ho', diagnosis: 'Cảm' }, 11),
     ).rejects.toThrow(NotFoundException);
 
+    // Chưa gọi vào khám (DA_DEN) -> 400 đúng câu
+    await expect(
+      svc.ketThucKham(1, { symptom: 'Ho', diagnosis: 'Cảm' }, 11),
+    ).rejects.toThrow('Hãy bấm "Gọi vào khám" trước khi ghi bệnh án.');
+
     await expect(
       svc.ketThucKham(2, { symptom: 'Ho', diagnosis: 'Cảm' }, 11),
-    ).rejects.toThrow('Chỉ kết thúc khám được cho bệnh nhân đang chờ khám.');
+    ).rejects.toThrow('Chỉ kết thúc khám được cho bệnh nhân đang khám.');
+
+    // Gọi vào khám xong mới kiểm tra đầu vào
+    await svc.goiVaoKham(1, 11);
 
     await expect(
       svc.ketThucKham(1, { symptom: '   ', diagnosis: 'Cảm' }, 11),
@@ -579,7 +615,7 @@ describe('KhamBenhService – Bước 6a', () => {
       lichBanDau: [
         {
           id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:00:00',
-          gioDen: '08:55:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_DEN,
+          gioDen: '08:55:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DANG_KHAM,
         },
       ],
     });
@@ -593,7 +629,7 @@ describe('KhamBenhService – Bước 6a', () => {
       lichBanDau: [
         {
           id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:00:00',
-          gioDen: '08:55:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_DEN,
+          gioDen: '08:55:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DANG_KHAM,
         },
       ],
     });
@@ -609,7 +645,7 @@ describe('KhamBenhService – Bước 6a', () => {
     expect(sauLoi.danhSachDon).toHaveLength(0);
     expect(sauLoi.danhSachChiTiet).toHaveLength(0);
     expect(sauLoi.danhSachHoaDon).toHaveLength(0);
-    expect(sauLoi.danhSachLich[0].trangThai).toBe(TrangThaiLichHen.DA_DEN);
+    expect(sauLoi.danhSachLich[0].trangThai).toBe(TrangThaiLichHen.DANG_KHAM);
   });
 
   it('done và record: lọc theo q/date, canEdit đúng, sửa bệnh án trong ngày không đổi đơn thuốc & hóa đơn', async () => {
@@ -718,5 +754,157 @@ describe('KhamBenhService – Bước 6a', () => {
     expect(() => guard.canActivate(taoContext('BENH_NHAN'))).toThrow(ForbiddenException);
     expect(() => guard.canActivate(taoContext('LE_TAN'))).toThrow(ForbiddenException);
     expect(() => guard.canActivate(taoContext('DUOC_SI'))).toThrow(ForbiddenException);
+  });
+});
+
+describe('KhamBenhService – Bước 6c (gọi vào khám & bỏ qua)', () => {
+  it('gọi đầu hàng thành công, khóa BacSi trước LichHen, gọi người thứ 2 bị 409, đang khám gọi người khác bị 409', async () => {
+    const { svc, getState, khoaCalls } = taoMoiTruong({
+      gioGiaLap: '2026-11-24T09:15:00',
+      lichBanDau: [
+        {
+          id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:00:00',
+          gioDen: '08:55:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_DEN,
+        },
+        {
+          id: 2, benhNhanId: 101, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:30:00',
+          gioDen: '09:00:00', soThuTu: 2, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_DEN,
+        },
+      ],
+    });
+
+    // Chưa khám ai mà gọi người thứ hai -> 409
+    await expect(svc.goiVaoKham(2, 11)).rejects.toThrow(ConflictException);
+    await expect(svc.goiVaoKham(2, 11)).rejects.toThrow(
+      'Chưa đến lượt bệnh nhân này. Hãy khám theo thứ tự trong hàng chờ.',
+    );
+
+    khoaCalls.length = 0;
+    const kq = await svc.goiVaoKham(1, 11);
+    expect(kq).toEqual({ id: 1, status: TrangThaiLichHen.DANG_KHAM });
+    expect(getState().danhSachLich[0].trangThai).toBe(TrangThaiLichHen.DANG_KHAM);
+    expect(khoaCalls[0].entity).toBe(BacSi);
+    expect(khoaCalls[1].entity).toBe(LichHen);
+
+    // Đang khám #1 mà gọi #2 (lúc này là đầu hàng DA_DEN) -> 409
+    await expect(svc.goiVaoKham(2, 11)).rejects.toThrow(ConflictException);
+    await expect(svc.goiVaoKham(2, 11)).rejects.toThrow(
+      'Bạn đang khám một bệnh nhân khác. Hãy hoàn tất khám trước.',
+    );
+  });
+
+  it('call bị từ chối khi khác bác sĩ (404), ngày khác (400), không còn DA_DEN (400)', async () => {
+    const { svc } = taoMoiTruong({
+      gioGiaLap: '2026-11-24T09:15:00',
+      lichBanDau: [
+        {
+          id: 1, benhNhanId: 100, bacSiId: 2, ngayKham: '2026-11-24', gioKham: '09:00:00',
+          gioDen: '08:55:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_DEN,
+        },
+        {
+          id: 2, benhNhanId: 101, bacSiId: 1, ngayKham: '2026-11-25', gioKham: '09:00:00',
+          gioDen: '08:55:00', soThuTu: 2, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_DEN,
+        },
+        {
+          id: 3, benhNhanId: 102, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:00:00',
+          gioDen: '08:55:00', soThuTu: 3, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DANG_KHAM,
+        },
+        {
+          id: 4, benhNhanId: 103, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '08:30:00',
+          gioDen: '08:25:00', soThuTu: 4, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_KHAM,
+        },
+      ],
+    });
+
+    await expect(svc.goiVaoKham(999, 11)).rejects.toThrow(NotFoundException);
+    await expect(svc.goiVaoKham(1, 11)).rejects.toThrow('Không tìm thấy lịch hẹn.');
+    await expect(svc.goiVaoKham(2, 11)).rejects.toThrow('Chỉ gọi được bệnh nhân của hôm nay.');
+    await expect(svc.goiVaoKham(3, 11)).rejects.toThrow('Bệnh nhân này không còn trong hàng chờ.');
+    await expect(svc.goiVaoKham(4, 11)).rejects.toThrow('Bệnh nhân này không còn trong hàng chờ.');
+  });
+
+  it('GET /doctor/queue trả status và luôn xếp người DANG_KHAM lên đầu danh sách', async () => {
+    const { svc } = taoMoiTruong({
+      gioGiaLap: '2026-11-24T09:15:00',
+      lichBanDau: [
+        // Đến sớm hơn, hẹn 08:30 nhưng vẫn DA_DEN
+        {
+          id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '08:30:00',
+          gioDen: '08:20:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_DEN,
+        },
+        // Hẹn 09:30 nhưng đang DANG_KHAM -> phải đứng đầu (index 0)
+        {
+          id: 2, benhNhanId: 101, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:30:00',
+          gioDen: '09:00:00', soThuTu: 2, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DANG_KHAM,
+        },
+      ],
+    });
+
+    const hangCho = await svc.layHangCho(11);
+    expect(hangCho.map((x) => ({ id: x.id, status: x.status }))).toEqual([
+      { id: 2, status: 'examining' },
+      { id: 1, status: 'waiting' },
+    ]);
+  });
+
+  it('skip: đưa DANG_KHAM về DA_DEN, giữ STT, đẩy xuống cuối hàng kể cả khi có người hẹn sau; người tiếp theo gọi được', async () => {
+    const { svc, getState } = taoMoiTruong({
+      gioGiaLap: '2026-11-24T09:15:00',
+      lichBanDau: [
+        {
+          id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '08:30:00',
+          gioDen: '08:20:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_DEN,
+        },
+        {
+          id: 2, benhNhanId: 101, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:30:00',
+          gioDen: '09:00:00', soThuTu: 2, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DA_DEN,
+        },
+        {
+          id: 3, benhNhanId: 102, bacSiId: 2, ngayKham: '2026-11-24', gioKham: '09:00:00',
+          gioDen: '08:50:00', soThuTu: 3, loaiDat: LoaiDat.ONLINE, lyDoKham: null, trangThai: TrangThaiLichHen.DANG_KHAM,
+        },
+      ],
+    });
+
+    // Không phải DANG_KHAM -> 400; của bác sĩ khác -> 404
+    await expect(svc.boQuaLuot(1, 11)).rejects.toThrow('Chỉ bỏ qua được bệnh nhân đang khám.');
+    await expect(svc.boQuaLuot(3, 11)).rejects.toThrow('Không tìm thấy lịch hẹn.');
+    await expect(svc.boQuaLuot(999, 11)).rejects.toThrow(NotFoundException);
+
+    // Gọi #1 vào khám rồi bỏ qua
+    await svc.goiVaoKham(1, 11);
+    const kqSkip = await svc.boQuaLuot(1, 11);
+    expect(kqSkip).toEqual({ id: 1, status: TrangThaiLichHen.DA_DEN });
+    expect(getState().danhSachLich[0]).toMatchObject({
+      trangThai: TrangThaiLichHen.DA_DEN,
+      soThuTu: 1,
+      gioDen: '09:31',
+    });
+
+    // #1 xuống cuối hàng sau #2 -> #2 lên đầu hàng và gọi được
+    const hangCho = await svc.layHangCho(11);
+    expect(hangCho.map((x) => x.id)).toEqual([2, 1]);
+
+    const kqGoi2 = await svc.goiVaoKham(2, 11);
+    expect(kqGoi2).toEqual({ id: 2, status: TrangThaiLichHen.DANG_KHAM });
+  });
+
+  it('phân quyền: call và skip chỉ cho BAC_SI', () => {
+    const guard = new RolesGuard(new Reflector());
+    for (const methodName of ['goiVaoKham', 'boQuaLuot'] as const) {
+      const handler = Object.getOwnPropertyDescriptor(KhamBenhController.prototype, methodName)?.value;
+      const taoContext = (role: string) =>
+        ({
+          getHandler: () => handler,
+          getClass: () => KhamBenhController,
+          switchToHttp: () => ({
+            getRequest: () => ({ user: { id: 1, role } }),
+          }),
+        }) as any;
+
+      expect(guard.canActivate(taoContext('BAC_SI'))).toBe(true);
+      expect(() => guard.canActivate(taoContext('BENH_NHAN'))).toThrow(ForbiddenException);
+      expect(() => guard.canActivate(taoContext('LE_TAN'))).toThrow(ForbiddenException);
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   datLichApi,
   doiLichApi,
@@ -199,10 +199,19 @@ export default function DatLich() {
       .map((a) => a.time),
   )
 
-  const coTheDat = !!doctor && doctor.hasShift !== false && !!day && !!time && !submitting && !done
+  const lichHoatDongCungBacSi = appointments.find(
+    (a) =>
+      a.id !== editing?.id &&
+      (a.status === 'booked' || a.status === 'arrived') &&
+      a.doctorId === doctorId &&
+      a.date === selectedDate,
+  )
+
+  const coTheDat =
+    !!doctor && doctor.hasShift !== false && !!day && !!time && !lichHoatDongCungBacSi && !submitting && !done
 
   const submit = async () => {
-    if (!doctor || doctor.hasShift === false || !day || !time || submitting) return
+    if (!doctor || doctor.hasShift === false || !day || !time || lichHoatDongCungBacSi || submitting) return
     setSubmitting(true)
     setError('')
     try {
@@ -312,28 +321,37 @@ export default function DatLich() {
             ) : !doctor || doctor.hasShift === false || (slotsInfo && !slotsInfo.hasShift) || !slotsInfo || slotsInfo.slots.length === 0 ? (
               <div className="text-sm text-muted">Bác sĩ chưa có ca làm việc trong ngày này.</div>
             ) : (
-              <div className="flex flex-wrap gap-2.5">
-                {slotsInfo.slots.map((s) => {
-                  const busy = !s.bookable || gioBanCuaToi.has(s.time)
-                  const on = time === s.time
-                  return (
-                    <button
-                      key={s.time}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => { setTime(s.time); touch() }}
-                      className={`min-h-[52px] min-w-[92px] cursor-pointer rounded-xl border py-1 text-[14.5px] font-semibold ${
-                        busy ? 'cursor-not-allowed border-[#eceff0] bg-[#eceff0] text-[#9aa9a7] line-through' : on ? 'border-brand bg-brand text-white' : 'border-[#cfe2df] bg-white text-ink hover:border-brand'
-                      }`}
-                    >
-                      {s.time}
-                      <span className="block text-[11px] font-normal">
-                        {s.full ? 'đã đủ' : !s.bookable ? 'quá giờ' : `còn ${s.remaining} chỗ`}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
+              <>
+                {lichHoatDongCungBacSi && (
+                  <HopThongBao tone="info">
+                    Bạn đã có lịch khám lúc {lichHoatDongCungBacSi.time} với bác sĩ này trong ngày {selectedDate}. Mỗi ngày chỉ đặt tối đa 1 lịch với cùng một bác sĩ — vui lòng vào{' '}
+                    <Link to="/benh-nhan/lich-cua-toi" className="font-bold underline">Lịch của tôi</Link>{' '}
+                    để đổi giờ.
+                  </HopThongBao>
+                )}
+                <div className="flex flex-wrap gap-2.5">
+                  {slotsInfo.slots.map((s) => {
+                    const busy = !s.bookable || gioBanCuaToi.has(s.time) || !!lichHoatDongCungBacSi
+                    const on = time === s.time
+                    return (
+                      <button
+                        key={s.time}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => { setTime(s.time); touch() }}
+                        className={`min-h-[52px] min-w-[92px] cursor-pointer rounded-xl border py-1 text-[14.5px] font-semibold ${
+                          busy ? 'cursor-not-allowed border-[#eceff0] bg-[#eceff0] text-[#9aa9a7] line-through' : on ? 'border-brand bg-brand text-white' : 'border-[#cfe2df] bg-white text-ink hover:border-brand'
+                        }`}
+                      >
+                        {s.time}
+                        <span className="block text-[11px] font-normal">
+                          {s.full ? 'đã đủ' : !s.bookable ? 'quá giờ' : `còn ${s.remaining} chỗ`}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
             )}
 
             <div className="flex flex-wrap gap-4 text-[13px] text-muted"><span>Mỗi khung giờ nhận tối đa {SLOT_CAPACITY} người</span><span>Ô xám gạch ngang: đã đủ người (hoặc bạn đã có lịch giờ đó)</span></div>

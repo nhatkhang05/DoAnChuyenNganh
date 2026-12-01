@@ -19,6 +19,7 @@ import {
   gioSangPhut,
   gioUuTien,
   laNgayHopLe,
+  phutSangGio,
   sapXepHangDoi,
 } from '../dung-chung/quy-tac-lich.js';
 import {
@@ -64,20 +65,34 @@ export class KhamBenhService {
       where: {
         bacSiId: bacSi.id,
         ngayKham: homNay,
-        trangThai: TrangThaiLichHen.DA_DEN,
+        trangThai: In([TrangThaiLichHen.DA_DEN, TrangThaiLichHen.DANG_KHAM]),
       },
       relations: { benhNhan: true },
     });
     if (dsLich.length === 0) return [];
 
-    const dsSapXep = sapXepHangDoi(
-      dsLich.map((lh) => ({
-        lh,
-        gioKham: lh.gioKham,
-        gioDen: lh.gioDen ?? lh.gioKham,
-        soThuTu: lh.soThuTu ?? 0,
-      })),
+    // Bệnh nhân đang khám luôn đứng đầu danh sách (index 0) để tải lại trang không bị mất
+    const dsDangKham = sapXepHangDoi(
+      dsLich
+        .filter((lh) => lh.trangThai === TrangThaiLichHen.DANG_KHAM)
+        .map((lh) => ({
+          lh,
+          gioKham: lh.gioKham,
+          gioDen: lh.gioDen ?? lh.gioKham,
+          soThuTu: lh.soThuTu ?? 0,
+        })),
     );
+    const dsCho = sapXepHangDoi(
+      dsLich
+        .filter((lh) => lh.trangThai === TrangThaiLichHen.DA_DEN)
+        .map((lh) => ({
+          lh,
+          gioKham: lh.gioKham,
+          gioDen: lh.gioDen ?? lh.gioKham,
+          soThuTu: lh.soThuTu ?? 0,
+        })),
+    );
+    const dsSapXep = [...dsDangKham, ...dsCho];
 
     const dsBenhNhanId = [...new Set(dsSapXep.map((x) => x.lh.benhNhanId))];
     const dsLanKhamCu = await this.repoLichHen.find({
@@ -124,6 +139,10 @@ export class KhamBenhService {
         arrivedAt: lh.gioDen ? chuanHoaGio(lh.gioDen) : null,
         priorityTime,
         waiting: gioSangPhut(priorityTime) > gioHienTaiPhut,
+        status:
+          lh.trangThai === TrangThaiLichHen.DANG_KHAM
+            ? ('examining' as const)
+            : ('waiting' as const),
         reason: lh.lyDoKham,
         walkIn: lh.loaiDat === LoaiDat.VANG_LAI,
         lastVisit: lanKhamCuMap.get(lh.benhNhanId) ?? null,
@@ -146,6 +165,146 @@ export class KhamBenhService {
     }));
   }
 
+  // ---- Gọi bệnh nhân đầu hàng vào khám (POST /doctor/appointments/:id/call) ----
+  async goiVaoKham(lichHenId: number, taiKhoanId: number) {
+    const bacSi = await this._timHoSoBacSi(taiKhoanId);
+    const homNay = this.thoiGian.homNay();
+
+    return this.dataSource.transaction(async (em) => {
+      // Khóa theo thứ tự cố định: bac_si rồi mới tới lich_hen
+      await em.findOne(BacSi, {
+        where: { id: bacSi.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      const lich = await em.findOne(LichHen, {
+        where: { id: lichHenId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lich || lich.bacSiId !== bacSi.id) {
+        throw new NotFoundException('Không tìm thấy lịch hẹn.');
+      }
+      if (lich.ngayKham !== homNay) {
+        throw new BadRequestException('Chỉ gọi được bệnh nhân của hôm nay.');
+      }
+      if (lich.trangThai !== TrangThaiLichHen.DA_DEN) {
+        throw new BadRequestException('Bệnh nhân này không còn trong hàng chờ.');
+      }
+
+      const dsDangKham = await em.find(LichHen, {
+        where: {
+          bacSiId: bacSi.id,
+          ngayKham: homNay,
+          trangThai: TrangThaiLichHen.DANG_KHAM,
+        },
+      });
+      if (dsDangKham.length > 0) {
+        throw new ConflictException('Bạn đang khám một bệnh nhân khác. Hãy hoàn tất khám trước.');
+      }
+
+      const dsCho = await em.find(LichHen, {
+        where: {
+          bacSiId: bacSi.id,
+          ngayKham: homNay,
+          trangThai: TrangThaiLichHen.DA_DEN,
+        },
+      });
+      const dsSapXep = sapXepHangDoi(
+        dsCho.map((item) => ({
+          lh: item,
+          gioKham: item.gioKham,
+          gioDen: item.gioDen ?? item.gioKham,
+          soThuTu: item.soThuTu ?? 0,
+        })),
+      );
+      if (dsSapXep.length === 0 || dsSapXep[0].lh.id !== lich.id) {
+        throw new ConflictException(
+          'Chưa đến lượt bệnh nhân này. Hãy khám theo thứ tự trong hàng chờ.',
+        );
+      }
+
+      const ketQua = await em.update(
+        LichHen,
+        { id: lich.id, trangThai: TrangThaiLichHen.DA_DEN },
+        { trangThai: TrangThaiLichHen.DANG_KHAM },
+      );
+      if ((ketQua.affected ?? 0) !== 1) {
+        throw new BadRequestException('Bệnh nhân này không còn trong hàng chờ.');
+      }
+
+      return {
+        id: lich.id,
+        status: TrangThaiLichHen.DANG_KHAM,
+      };
+    });
+  }
+
+  // ---- Bệnh nhân vắng mặt lúc gọi, bỏ qua để xuống cuối hàng (POST /doctor/appointments/:id/skip) ----
+  async boQuaLuot(lichHenId: number, taiKhoanId: number) {
+    const bacSi = await this._timHoSoBacSi(taiKhoanId);
+    const homNay = this.thoiGian.homNay();
+    const gioHienTai = this.thoiGian.gioHienTai();
+
+    return this.dataSource.transaction(async (em) => {
+      await em.findOne(BacSi, {
+        where: { id: bacSi.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      const lich = await em.findOne(LichHen, {
+        where: { id: lichHenId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lich || lich.bacSiId !== bacSi.id) {
+        throw new NotFoundException('Không tìm thấy lịch hẹn.');
+      }
+      if (lich.trangThai !== TrangThaiLichHen.DANG_KHAM) {
+        throw new BadRequestException('Chỉ bỏ qua được bệnh nhân đang khám.');
+      }
+
+      const daCoPhieu = await em.findOne(PhieuKham, { where: { lichHenId: lich.id } });
+      if (daCoPhieu) {
+        throw new ConflictException('Lượt khám này đã có bệnh án.');
+      }
+
+      // Đẩy giờ đến sang ít nhất sau mọi bệnh nhân đang chờ hiện tại để tránh kẹt phòng khám
+      const dsChoKhac = await em.find(LichHen, {
+        where: {
+          bacSiId: bacSi.id,
+          ngayKham: homNay,
+          trangThai: TrangThaiLichHen.DA_DEN,
+        },
+      });
+      let phutGioDenMoi = gioSangPhut(gioHienTai);
+      for (const cho of dsChoKhac) {
+        const gioDenCho = cho.gioDen ?? cho.gioKham;
+        const mocCanVuot =
+          Math.max(
+            gioSangPhut(gioUuTien(cho.gioKham, gioDenCho)),
+            gioSangPhut(gioDenCho),
+          ) + 1;
+        if (mocCanVuot > phutGioDenMoi) {
+          phutGioDenMoi = mocCanVuot;
+        }
+      }
+      const gioDenMoi = phutSangGio(Math.min(23 * 60 + 59, phutGioDenMoi));
+
+      const ketQua = await em.update(
+        LichHen,
+        { id: lich.id, trangThai: TrangThaiLichHen.DANG_KHAM },
+        { trangThai: TrangThaiLichHen.DA_DEN, gioDen: gioDenMoi },
+      );
+      if ((ketQua.affected ?? 0) !== 1) {
+        throw new BadRequestException('Chỉ bỏ qua được bệnh nhân đang khám.');
+      }
+
+      return {
+        id: lich.id,
+        status: TrangThaiLichHen.DA_DEN,
+      };
+    });
+  }
+
   async ketThucKham(lichHenId: number, dto: KetThucKhamDto, taiKhoanId: number) {
     const bacSi = await this._timHoSoBacSi(taiKhoanId);
     const homNay = this.thoiGian.homNay();
@@ -159,8 +318,11 @@ export class KhamBenhService {
         throw new NotFoundException('Không tìm thấy bệnh nhân này trong danh sách khám của bạn.');
       }
 
-      if (lich.trangThai !== TrangThaiLichHen.DA_DEN) {
-        throw new BadRequestException('Chỉ kết thúc khám được cho bệnh nhân đang chờ khám.');
+      if (lich.trangThai === TrangThaiLichHen.DA_DEN) {
+        throw new BadRequestException('Hãy bấm "Gọi vào khám" trước khi ghi bệnh án.');
+      }
+      if (lich.trangThai !== TrangThaiLichHen.DANG_KHAM) {
+        throw new BadRequestException('Chỉ kết thúc khám được cho bệnh nhân đang khám.');
       }
       if (lich.ngayKham !== homNay) {
         throw new BadRequestException('Chỉ khám được bệnh nhân của hôm nay.');

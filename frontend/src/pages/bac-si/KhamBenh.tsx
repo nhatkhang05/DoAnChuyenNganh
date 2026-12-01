@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  boQuaLuot,
+  goiVaoKham,
   ketThucKhamApi,
   layHangChoBacSi,
   layThuocBacSi,
@@ -21,9 +23,10 @@ export default function KhamBenh() {
   const { user } = useSession()
   const [dangTai, setDangTai] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [calling, setCalling] = useState(false)
   const [queue, setQueue] = useState<HangChoBacSi[]>([])
   const [medicines, setMedicines] = useState<ThuocBacSi[]>([])
-  const [selId, setSelId] = useState<number | null>(null)
   const [notice, setNotice] = useState('')
 
   const taiHangCho = useCallback(async () => {
@@ -55,12 +58,32 @@ export default function KhamBenh() {
     }
   }, [])
 
-  // Giữ nguyên thứ tự hàng chờ từ backend
-  const current = queue.find((a) => a.id === selId) ?? queue[0]
+  const examining = queue.find((a) => a.status === 'examining') ?? null
+  const nextUp = !examining ? (queue[0] ?? null) : null
+
+  const handleCall = async (id: number) => {
+    if (calling) return
+    setCalling(true)
+    setActionError('')
+    setNotice('')
+    try {
+      await goiVaoKham(id)
+      await taiHangCho()
+    } catch (err) {
+      setActionError(layThongBaoLoi(err))
+      try {
+        await taiHangCho()
+      } catch {
+        // Giữ nguyên lỗi gọi vào khám nếu tải lại hàng chờ lỗi
+      }
+    } finally {
+      setCalling(false)
+    }
+  }
 
   return (
     <>
-      <TieuDeTrang title="Khám bệnh" sub="Chọn bệnh nhân trong hàng chờ, ghi bệnh án, kê đơn và hẹn tái khám.">
+      <TieuDeTrang title="Khám bệnh" sub="Gọi bệnh nhân theo thứ tự hàng chờ, ghi bệnh án, kê đơn và hẹn tái khám.">
         {user?.name && <NhanTrangThai tone="info" className="!px-3.5 !py-2 !text-sm">{user.name}</NhanTrangThai>}
       </TieuDeTrang>
 
@@ -74,30 +97,40 @@ export default function KhamBenh() {
           <TheNoiDung className="flex min-w-0 max-w-[320px] flex-[1_1_250px] flex-col gap-2.5 p-[18px]">
             <div className="text-base font-bold">Hàng chờ của bác sĩ</div>
             {queue.length === 0 && <KhungTrong>Chưa có bệnh nhân. Lễ tân cần xác nhận bệnh nhân đến trước.</KhungTrong>}
-            {queue.map((q) => (
-              <button
-                key={q.id}
-                type="button"
-                onClick={() => setSelId(q.id)}
-                className={`flex cursor-pointer items-center gap-3 rounded-[14px] border p-3 text-left ${current?.id === q.id ? 'border-[#9fd6cd] bg-[#e8f6f3]' : 'border-line bg-white'}`}
-              >
-                <div className="flex size-11 items-center justify-center rounded-[13px] bg-deep text-[19px] font-extrabold text-mint">{q.queueNo}</div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold">{q.patient.fullName}</div>
-                  <div className="text-[13px] text-muted">{q.walkIn ? 'Khám vãng lai' : `Hẹn ${q.time}`}</div>
-                </div>
-                <NhanTrangThai tone={current?.id === q.id ? 'info' : 'gray'}>{current?.id === q.id ? 'Đang khám' : 'Chờ'}</NhanTrangThai>
-              </button>
-            ))}
+            {queue.map((q) => {
+              const laDangKham = q.status === 'examining'
+              const laTiepTheo = !examining && nextUp?.id === q.id
+              const choPhep = laDangKham || laTiepTheo
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  disabled={!choPhep}
+                  title={choPhep ? undefined : 'Chưa đến lượt'}
+                  className={`flex items-center gap-3 rounded-[14px] border p-3 text-left ${
+                    choPhep
+                      ? 'cursor-pointer border-[#9fd6cd] bg-[#e8f6f3]'
+                      : 'cursor-not-allowed border-line bg-white opacity-55'
+                  }`}
+                >
+                  <div className="flex size-11 items-center justify-center rounded-[13px] bg-deep text-[19px] font-extrabold text-mint">{q.queueNo}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold">{q.patient.fullName}</div>
+                    <div className="text-[13px] text-muted">{q.walkIn ? 'Khám vãng lai' : `Hẹn ${q.time}`}</div>
+                  </div>
+                  <NhanTrangThai tone={laDangKham ? 'info' : 'gray'}>{laDangKham ? 'Đang khám' : 'Chờ'}</NhanTrangThai>
+                </button>
+              )
+            })}
           </TheNoiDung>
-          {current ? (
+          {examining ? (
             <ExamForm
-              key={current.id}
-              appt={current}
+              key={examining.id}
+              appt={examining}
               medicines={medicines}
               onDone={async (msg) => {
                 setNotice(msg)
-                setSelId(null)
+                setActionError('')
                 try {
                   await taiHangCho()
                 } catch (err) {
@@ -105,6 +138,28 @@ export default function KhamBenh() {
                 }
               }}
             />
+          ) : nextUp ? (
+            <div className="flex min-w-0 flex-[3_1_520px] flex-col gap-[18px]">
+              <TheNoiDung className="flex flex-wrap items-center justify-between gap-4 p-5">
+                <div className="flex items-center gap-4">
+                  <AnhDaiDien letter={chuCaiDau(nextUp.patient.fullName || '?')} size={54} />
+                  <div>
+                    <div className="text-[18px] font-extrabold">
+                      Tiếp theo: {nextUp.patient.fullName}, số {nextUp.queueNo}
+                    </div>
+                    <div className="text-[14px] text-muted">
+                      {nextUp.walkIn ? 'Khám vãng lai' : `Hẹn ${nextUp.time}`}
+                      {nextUp.patient.phone ? ` · ${nextUp.patient.phone}` : ''}
+                      {nextUp.reason ? ` · Lý do: ${nextUp.reason}` : ''}
+                    </div>
+                  </div>
+                </div>
+                <Nut disabled={calling} onClick={() => handleCall(nextUp.id)}>
+                  {calling ? 'Đang xử lý...' : 'Gọi vào khám'}
+                </Nut>
+              </TheNoiDung>
+              <HopThongBao tone="error">{actionError}</HopThongBao>
+            </div>
           ) : (
             <TheNoiDung className="flex-[3_1_520px] p-8 text-center text-muted">Không có bệnh nhân nào đang chờ khám.</TheNoiDung>
           )}
@@ -129,6 +184,7 @@ function ExamForm({
   const [recheck, setRecheck] = useState<RecheckOption>('none')
   const [pick, setPick] = useState(medicines[0]?.id ?? 0)
   const [submitting, setSubmitting] = useState(false)
+  const [skipping, setSkipping] = useState(false)
   const [error, setError] = useState('')
 
   const addDrug = () => {
@@ -145,7 +201,7 @@ function ExamForm({
     setLines((l) => l.map((x) => (x.medicineId === id ? { ...x, qty: Math.min(99, Math.max(1, x.qty + delta)) } : x)))
 
   const finish = async () => {
-    if (submitting) return
+    if (submitting || skipping) return
     setSubmitting(true)
     setError('')
     try {
@@ -165,6 +221,31 @@ function ExamForm({
       setError(layThongBaoLoi(err))
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const skip = async () => {
+    if (submitting || skipping) return
+    const dangNhapDo =
+      symptom !== (appt.reason ?? '') ||
+      diagnosis.trim() !== '' ||
+      lines.length > 0 ||
+      recheck !== 'none'
+    const cauHoi = dangNhapDo
+      ? 'Bạn đang nhập dở bệnh án chưa lưu. Nếu bỏ qua, thông tin đang nhập sẽ mất. Xác nhận bệnh nhân vắng mặt, bỏ qua lượt này?'
+      : 'Xác nhận bệnh nhân vắng mặt, bỏ qua lượt này?'
+    if (!window.confirm(cauHoi)) return
+
+    setSkipping(true)
+    setError('')
+    try {
+      await boQuaLuot(appt.id)
+      const who = appt.patient.fullName || 'bệnh nhân'
+      await onDone(`Đã bỏ qua lượt của ${who}. Bệnh nhân được chuyển xuống cuối hàng chờ.`)
+    } catch (err) {
+      setError(layThongBaoLoi(err))
+    } finally {
+      setSkipping(false)
     }
   }
 
@@ -252,8 +333,15 @@ function ExamForm({
       <HopThongBao tone="error">{error}</HopThongBao>
 
       <TheNoiDung className="flex flex-wrap items-center gap-3.5 px-5 py-[18px]">
-        <Nut disabled={submitting} onClick={finish}>{submitting ? 'Đang lưu...' : 'Hoàn tất khám'}</Nut>
-        <div className="min-w-[260px] flex-1 text-[14.5px] text-muted">Bấm khi khám xong. Bệnh án được lưu và đơn thuốc (nếu có) chuyển cho dược sĩ.</div>
+        <Nut disabled={submitting || skipping} onClick={finish}>
+          {submitting ? 'Đang xử lý...' : 'Hoàn tất khám'}
+        </Nut>
+        <Nut variant="light" disabled={submitting || skipping} onClick={skip}>
+          {skipping ? 'Đang xử lý...' : 'Bệnh nhân vắng mặt, bỏ qua'}
+        </Nut>
+        <div className="min-w-[240px] flex-1 text-[14.5px] text-muted">
+          Bấm khi khám xong. Bệnh án được lưu và đơn thuốc (nếu có) chuyển cho dược sĩ.
+        </div>
       </TheNoiDung>
     </div>
   )

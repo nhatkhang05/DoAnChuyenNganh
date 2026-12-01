@@ -56,6 +56,18 @@ export class LeTanController {
     return this.leTanService.capSoMoi(id);
   }
 
+  @Post('appointments/:id/undo-arrival')
+  @HttpCode(200)
+  hoanTacDen(@Param('id', ParseIntPipe) id: number) {
+    return this.leTanService.hoanTacDen(id);
+  }
+
+  @Post('appointments/:id/cancel-visit')
+  @HttpCode(200)
+  huyLuot(@Param('id', ParseIntPipe) id: number) {
+    return this.leTanService.huyLuot(id);
+  }
+
   @Post('walk-ins')
   dangKyVangLai(@Body() dto: DangKyVangLaiDto) {
     return this.leTanService.dangKyVangLai(dto);

@@ -11,6 +11,8 @@ import { goiApi } from './client'
 
 // ---- Kiểu dữ liệu dùng cho giao diện bác sĩ ----
 
+export type TrangThaiHangCho = 'waiting' | 'examining'
+
 export interface HangChoBacSi {
   id: number
   queueNo: number | null
@@ -25,6 +27,7 @@ export interface HangChoBacSi {
   arrivedAt: string | null // HH:mm
   priorityTime: string
   waiting: boolean
+  status: TrangThaiHangCho
   reason: string | null
   walkIn: boolean
   lastVisit: {
@@ -117,6 +120,7 @@ interface HangChoApi {
   arrivedAt: string | null
   priorityTime: string
   waiting: boolean
+  status?: string
   reason: string | null
   walkIn: boolean
   lastVisit: {
@@ -184,6 +188,7 @@ export async function layHangChoBacSi(): Promise<HangChoBacSi[]> {
     },
     time: gioGhiNhanSangHHmm(q.time),
     arrivedAt: q.arrivedAt ? gioGhiNhanSangHHmm(q.arrivedAt) : null,
+    status: q.status === 'examining' ? 'examining' : 'waiting',
     lastVisit: q.lastVisit
       ? {
           ...q.lastVisit,
@@ -199,6 +204,14 @@ export async function layThuocBacSi(): Promise<ThuocBacSi[]> {
     ...t,
     price: soTienTuApi(t.price),
   }))
+}
+
+export function goiVaoKham(id: number): Promise<{ id: number; status: string }> {
+  return goiApi<{ id: number; status: string }>('POST', `/doctor/appointments/${id}/call`)
+}
+
+export function boQuaLuot(id: number): Promise<{ id: number; status: string }> {
+  return goiApi<{ id: number; status: string }>('POST', `/doctor/appointments/${id}/skip`)
 }
 
 export async function ketThucKhamApi(

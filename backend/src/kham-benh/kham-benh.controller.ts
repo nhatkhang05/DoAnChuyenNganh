@@ -29,6 +29,24 @@ export class KhamBenhController {
     return this.khamBenhService.layDanhMucThuoc(req.user.id);
   }
 
+  @Post('appointments/:id/call')
+  @HttpCode(200)
+  goiVaoKham(
+    @Param('id', ParseIntPipe) id: number,
+    @Request() req: { user: { id: number } },
+  ) {
+    return this.khamBenhService.goiVaoKham(id, req.user.id);
+  }
+
+  @Post('appointments/:id/skip')
+  @HttpCode(200)
+  boQuaLuot(
+    @Param('id', ParseIntPipe) id: number,
+    @Request() req: { user: { id: number } },
+  ) {
+    return this.khamBenhService.boQuaLuot(id, req.user.id);
+  }
+
   @Post('appointments/:id/finish')
   @HttpCode(200)
   ketThucKham(

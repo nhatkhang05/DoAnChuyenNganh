@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { layChuyenKhoa } from '../../api/benh-nhan'
 import { layThongBaoLoi } from '../../api/client'
 import {
+  capNhatBacSiApi,
   goiYTenDangNhapApi,
   khoaMoKhoaTaiKhoanApi,
   layTaiKhoanApi,
@@ -23,6 +24,122 @@ const allRoles = Object.keys(roleLabel) as Role[]
 // Quản trị viên chỉ tạo được 4 loại nhân viên. Bệnh nhân tự đăng ký, tài khoản quản trị không tạo thêm.
 type StaffRole = 'receptionist' | 'doctor' | 'pharmacist' | 'cashier'
 const staffRoles: StaffRole[] = ['receptionist', 'doctor', 'pharmacist', 'cashier']
+
+interface GiaTriHoSoBacSi {
+  title: string
+  position: string
+  strengths: string
+  experienceYears: string
+  intro: string
+}
+
+const hoSoMacDinh: GiaTriHoSoBacSi = {
+  title: '',
+  position: '',
+  strengths: '',
+  experienceYears: '',
+  intro: '',
+}
+
+interface FormSuaBacSi {
+  doctorId: number
+  fullName: string
+  specialty: string
+  price: string
+  hoSo: GiaTriHoSoBacSi
+}
+
+// Kiểm tra giới hạn độ dài và số năm kinh nghiệm trước khi gửi lên backend
+function kiemTraHoSoBacSi(hoSo: GiaTriHoSoBacSi): string | null {
+  if (hoSo.title.trim().length > 50) return 'Học vị tối đa 50 ký tự.'
+  if (hoSo.position.trim().length > 100) return 'Chức vụ tối đa 100 ký tự.'
+  if (hoSo.strengths.trim().length > 255) return 'Thế mạnh tối đa 255 ký tự.'
+  const kn = hoSo.experienceYears.trim()
+  if (kn) {
+    if (!/^-?\d+$/.test(kn)) return 'Số năm kinh nghiệm phải là số nguyên từ 0 đến 80.'
+    const so = Number(kn)
+    if (!Number.isInteger(so) || so < 0 || so > 80) {
+      return 'Số năm kinh nghiệm phải là số nguyên từ 0 đến 80.'
+    }
+  }
+  if (hoSo.intro.trim().length > 500) return 'Giới thiệu tối đa 500 ký tự.'
+  return null
+}
+
+// Nhóm ô nhập hồ sơ chuyên môn bác sĩ dùng chung cho form tạo mới và cửa sổ sửa
+function KhoiNhapHoSoBacSi({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: GiaTriHoSoBacSi
+  onChange: (next: GiaTriHoSoBacSi) => void
+  disabled?: boolean
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-[#dfecea] p-3.5">
+      <div className="text-[13px] font-bold text-[#07685f]">Hồ sơ bác sĩ (không bắt buộc)</div>
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+        <TruongNhap label="Học vị / danh hiệu" hint="Tối đa 50 ký tự">
+          <input
+            value={value.title}
+            maxLength={50}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...value, title: e.target.value })}
+            placeholder="ThS.BS, BS CKI, PGS.TS.BS"
+            className={lopONhap}
+          />
+        </TruongNhap>
+        <TruongNhap label="Chức vụ" hint="Tối đa 100 ký tự">
+          <input
+            value={value.position}
+            maxLength={100}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...value, position: e.target.value })}
+            placeholder="Trưởng khoa Nội"
+            className={lopONhap}
+          />
+        </TruongNhap>
+        <TruongNhap label="Giỏi nhất về" hint="Tối đa 255 ký tự">
+          <input
+            value={value.strengths}
+            maxLength={255}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...value, strengths: e.target.value })}
+            placeholder="Tăng huyết áp, đái tháo đường"
+            className={lopONhap}
+          />
+        </TruongNhap>
+        <TruongNhap label="Số năm kinh nghiệm" hint="Số nguyên từ 0 đến 80">
+          <input
+            type="number"
+            min={0}
+            max={80}
+            step={1}
+            value={value.experienceYears}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...value, experienceYears: e.target.value })}
+            placeholder="10"
+            className={lopONhap}
+          />
+        </TruongNhap>
+        <div className="sm:col-span-2">
+          <TruongNhap label="Giới thiệu" hint={`${value.intro.length}/500 ký tự`}>
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={value.intro}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...value, intro: e.target.value })}
+              placeholder="Kinh nghiệm công tác, chuyên môn nổi bật..."
+              className={`${lopONhap} py-2.5`}
+            />
+          </TruongNhap>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export default function TaiKhoan() {
   const { user } = useSession()
@@ -45,8 +162,14 @@ export default function TaiKhoan() {
   const [role, setRole] = useState<StaffRole>(params.get('tao') === 'bacsi' ? 'doctor' : 'receptionist')
   const [specialty, setSpecialty] = useState(fallbackSpecialties[0])
   const [price, setPrice] = useState('')
+  const [hoSoMoi, setHoSoMoi] = useState<GiaTriHoSoBacSi>(hoSoMacDinh)
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  // Cửa sổ sửa hồ sơ bác sĩ có sẵn
+  const [editForm, setEditForm] = useState<FormSuaBacSi | null>(null)
+  const [editError, setEditError] = useState('')
+  const [editSubmitting, setEditSubmitting] = useState(false)
 
   const taiDanhSach = useCallback(async (roleLoc: Role | 'all', q: string) => {
     const ds = await layTaiKhoanApi({
@@ -149,11 +272,100 @@ export default function TaiKhoan() {
     }
   }
 
+  useEffect(() => {
+    if (!editForm) return
+    const khiNhanPhim = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !editSubmitting) {
+        e.preventDefault()
+        setEditForm(null)
+      }
+    }
+    window.addEventListener('keydown', khiNhanPhim)
+    return () => window.removeEventListener('keydown', khiNhanPhim)
+  }, [editForm, editSubmitting])
+
+  const moSuaHoSo = (acc: TaiKhoanQuanTri) => {
+    if (!acc.doctor) return
+    setEditError('')
+    setEditForm({
+      doctorId: acc.doctor.id,
+      fullName: acc.fullName,
+      specialty: acc.doctor.specialty,
+      price: String(acc.doctor.price),
+      hoSo: {
+        title: acc.doctor.title ?? '',
+        position: acc.doctor.position ?? '',
+        strengths: acc.doctor.strengths ?? '',
+        experienceYears:
+          acc.doctor.experienceYears !== null && acc.doctor.experienceYears !== undefined
+            ? String(acc.doctor.experienceYears)
+            : '',
+        intro: acc.doctor.intro ?? '',
+      },
+    })
+  }
+
+  const luuHoSoBacSi = async () => {
+    if (!editForm || editSubmitting) return
+    const tenSach = editForm.fullName.replace(/^BS\.?\s*/i, '').trim()
+    if (tenSach.length < 2) {
+      setEditError('Vui lòng nhập họ tên bác sĩ.')
+      return
+    }
+    if (tenSach.length > 100) {
+      setEditError('Họ tên bác sĩ tối đa 100 ký tự.')
+      return
+    }
+    const giaStr = editForm.price.trim()
+    const gia = giaStr ? Number(giaStr) : -1
+    if (!giaStr || !Number.isInteger(gia) || gia < 0 || gia > 100_000_000) {
+      setEditError('Tiền khám phải là số nguyên từ 0 đến 100.000.000.')
+      return
+    }
+    const loiHoSo = kiemTraHoSoBacSi(editForm.hoSo)
+    if (loiHoSo) {
+      setEditError(loiHoSo)
+      return
+    }
+
+    setEditSubmitting(true)
+    setEditError('')
+    try {
+      const kn = editForm.hoSo.experienceYears.trim()
+      await capNhatBacSiApi(editForm.doctorId, {
+        fullName: editForm.fullName.trim(),
+        specialty: editForm.specialty,
+        price: gia,
+        // Chuỗi rỗng sẽ được backend chuyển thành null để xóa nội dung cũ
+        title: editForm.hoSo.title.trim(),
+        position: editForm.hoSo.position.trim(),
+        strengths: editForm.hoSo.strengths.trim(),
+        experienceYears: kn ? Number(kn) : null,
+        intro: editForm.hoSo.intro.trim(),
+      })
+      await taiDanhSach(roleFilter, keyword)
+      setMessage({ tone: 'success', text: `Đã cập nhật hồ sơ bác sĩ ${tenSach}.` })
+      setEditForm(null)
+    } catch (err) {
+      setEditError(layThongBaoLoi(err))
+    } finally {
+      setEditSubmitting(false)
+    }
+  }
+
   const submit = async () => {
     if (submitting) return
+    if (role === 'doctor') {
+      const loiHoSo = kiemTraHoSoBacSi(hoSoMoi)
+      if (loiHoSo) {
+        setFormError(loiHoSo)
+        return
+      }
+    }
     setSubmitting(true)
     setFormError('')
     try {
+      const kn = hoSoMoi.experienceYears.trim()
       const taoMoi = await taoTaiKhoanApi({
         fullName: name,
         username,
@@ -161,6 +373,11 @@ export default function TaiKhoan() {
         role,
         specialty: role === 'doctor' ? specialty : undefined,
         price: role === 'doctor' && price.trim() ? Number(price) : undefined,
+        title: role === 'doctor' && hoSoMoi.title.trim() ? hoSoMoi.title.trim() : undefined,
+        position: role === 'doctor' && hoSoMoi.position.trim() ? hoSoMoi.position.trim() : undefined,
+        strengths: role === 'doctor' && hoSoMoi.strengths.trim() ? hoSoMoi.strengths.trim() : undefined,
+        experienceYears: role === 'doctor' && kn ? Number(kn) : undefined,
+        intro: role === 'doctor' && hoSoMoi.intro.trim() ? hoSoMoi.intro.trim() : undefined,
       })
       await taiDanhSach(roleFilter, keyword)
       setMessage({
@@ -172,6 +389,7 @@ export default function TaiKhoan() {
       setUsernameTuNhap(false)
       setEmail('')
       setPrice('')
+      setHoSoMoi(hoSoMacDinh)
       setFormError('')
       setShowForm(false)
     } catch (err) {
@@ -222,18 +440,21 @@ export default function TaiKhoan() {
             </TruongNhap>
           </div>
           {role === 'doctor' && (
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              <TruongNhap label="Chuyên khoa">
-                <select value={specialty} onChange={(e) => setSpecialty(e.target.value)} className={lopONhap}>
-                  {specialtyNames.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </TruongNhap>
-              <TruongNhap label="Tiền khám (đ)"><input value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="50000" className={lopONhap} /></TruongNhap>
-            </div>
+            <>
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <TruongNhap label="Chuyên khoa">
+                  <select value={specialty} onChange={(e) => setSpecialty(e.target.value)} className={lopONhap}>
+                    {specialtyNames.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </TruongNhap>
+                <TruongNhap label="Tiền khám (đ)"><input value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="50000" className={lopONhap} /></TruongNhap>
+              </div>
+              <KhoiNhapHoSoBacSi value={hoSoMoi} onChange={setHoSoMoi} disabled={submitting} />
+            </>
           )}
           <HopThongBao tone="error">{formError}</HopThongBao>
           <div className="flex flex-wrap items-center gap-3">
-            <Nut disabled={submitting} onClick={submit}>{submitting ? 'Đang tạo...' : 'Tạo tài khoản'}</Nut>
+            <Nut disabled={submitting} onClick={submit}>{submitting ? 'Đang xử lý...' : 'Tạo tài khoản'}</Nut>
             <span className="text-[13px] text-muted">Mật khẩu ban đầu: {DEFAULT_PASSWORD}</span>
           </div>
         </TheNoiDung>
@@ -263,15 +484,30 @@ export default function TaiKhoan() {
                 {accounts.map((a) => {
                   const isMe = a.id === user?.id
                   const showActions = a.role !== 'admin' || isMe
+                  const chucDanh = [a.doctor?.title?.trim(), a.doctor?.position?.trim()].filter(Boolean).join(' – ')
                   return (
                     <tr key={a.id} className="border-b border-[#edf3f2]">
-                      <td className="px-3 py-3"><div className="flex items-center gap-2.5"><AnhDaiDien letter={chuCaiDau(a.fullName)} size={36} /><div><b>{a.fullName}</b><div className="text-[12px] text-muted">{a.email}</div></div></div></td>
+                      <td className="px-3 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <AnhDaiDien letter={chuCaiDau(a.fullName)} size={36} />
+                          <div>
+                            <b>{a.fullName}</b>
+                            {chucDanh && <div className="text-[12px] font-medium text-[#07685f]">{chucDanh}</div>}
+                            <div className="text-[12px] text-muted">{a.email}</div>
+                          </div>
+                        </div>
+                      </td>
                       <td className="whitespace-nowrap px-3 py-3">{a.username}</td>
                       <td className="whitespace-nowrap px-3 py-3">{roleLabel[a.role]}</td>
                       <td className="whitespace-nowrap px-3 py-3"><NhanTrangThai tone={a.locked ? 'gray' : 'ok'}>{a.locked ? 'Đã khóa' : 'Đang hoạt động'}</NhanTrangThai></td>
                       <td className="px-3 py-3">
                         {showActions && (
                           <div className="flex flex-wrap items-center justify-end gap-2">
+                            {a.role === 'doctor' && a.doctor && (
+                              <Nut size="sm" variant="light" disabled={busyId === a.id} onClick={() => moSuaHoSo(a)}>
+                                Sửa hồ sơ
+                              </Nut>
+                            )}
                             <Nut size="sm" disabled={busyId === a.id} variant={a.locked ? 'light' : 'danger'} onClick={() => lockOrUnlock(a)}>
                               {a.locked ? 'Mở khóa' : 'Khóa'}
                             </Nut>
@@ -311,6 +547,94 @@ export default function TaiKhoan() {
           </div>
         </TheNoiDung>
       </div>
+
+      {editForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => {
+            if (!editSubmitting) setEditForm(null)
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Sửa hồ sơ bác sĩ"
+            onClick={(e) => e.stopPropagation()}
+            className="shadow-card flex max-h-[90vh] w-full max-w-[660px] flex-col gap-4 overflow-y-auto rounded-[20px] border border-line bg-white p-6"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="m-0 text-[19px] font-extrabold">Sửa hồ sơ bác sĩ</h2>
+              <button
+                type="button"
+                disabled={editSubmitting}
+                onClick={() => setEditForm(null)}
+                className="cursor-pointer rounded-lg px-2 py-1 text-sm font-semibold text-muted hover:bg-soft disabled:cursor-not-allowed"
+              >
+                Đóng
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              <TruongNhap label="Họ tên bác sĩ">
+                <input
+                  value={editForm.fullName}
+                  maxLength={100}
+                  disabled={editSubmitting}
+                  onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                  className={lopONhap}
+                />
+              </TruongNhap>
+              <TruongNhap label="Chuyên khoa">
+                <select
+                  value={editForm.specialty}
+                  disabled={editSubmitting}
+                  onChange={(e) => setEditForm({ ...editForm, specialty: e.target.value })}
+                  className={lopONhap}
+                >
+                  {(specialtyNames.includes(editForm.specialty) || !editForm.specialty
+                    ? specialtyNames
+                    : [editForm.specialty, ...specialtyNames]
+                  ).map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </TruongNhap>
+              <TruongNhap label="Tiền khám (đ)">
+                <input
+                  value={editForm.price}
+                  disabled={editSubmitting}
+                  onChange={(e) => setEditForm({ ...editForm, price: e.target.value.replace(/\D/g, '') })}
+                  inputMode="numeric"
+                  className={lopONhap}
+                />
+              </TruongNhap>
+            </div>
+
+            <KhoiNhapHoSoBacSi
+              value={editForm.hoSo}
+              onChange={(hoSo) => setEditForm({ ...editForm, hoSo })}
+              disabled={editSubmitting}
+            />
+
+            <div className="text-[12.5px] text-muted">
+              Đổi tiền khám chỉ áp dụng cho lượt khám sau, hóa đơn cũ giữ nguyên giá.
+            </div>
+
+            <HopThongBao tone="error">{editError}</HopThongBao>
+
+            <div className="flex flex-wrap justify-end gap-2.5">
+              <Nut variant="light" size="sm" disabled={editSubmitting} onClick={() => setEditForm(null)}>
+                Hủy
+              </Nut>
+              <Nut size="sm" disabled={editSubmitting} onClick={luuHoSoBacSi}>
+                {editSubmitting ? 'Đang xử lý...' : 'Lưu hồ sơ'}
+              </Nut>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }

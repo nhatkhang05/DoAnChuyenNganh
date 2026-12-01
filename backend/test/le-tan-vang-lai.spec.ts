@@ -611,6 +611,10 @@ describe('LeTanService – Bước 5b', () => {
           id: 30, benhNhanId: 2, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:00:00',
           gioDen: '08:50:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null, trangThai: TrangThaiLichHen.DA_KHAM,
         },
+        {
+          id: 40, benhNhanId: 3, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:00:00',
+          gioDen: '08:55:00', soThuTu: 2, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null, trangThai: TrangThaiLichHen.DANG_KHAM,
+        },
       ],
     });
 
@@ -630,6 +634,9 @@ describe('LeTanService – Bước 5b', () => {
     );
     await expect(svc.suaLichKham(30, { reason: 'Sửa' })).rejects.toThrow(
       'Chỉ sửa được lượt khám chưa khám xong.',
+    );
+    await expect(svc.suaLichKham(40, { doctorId: 2, reason: 'Đổi' })).rejects.toThrow(
+      'Bệnh nhân đang được khám, không đổi được.',
     );
   });
 

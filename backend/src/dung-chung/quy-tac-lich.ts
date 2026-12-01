@@ -2,6 +2,29 @@
 export const SUC_CHUA_KHUNG = 3; // mỗi khung giờ của 1 bác sĩ nhận tối đa 3 bệnh nhân
 export const SO_PHUT_TRE_TOI_DA = 30; // đến trễ quá 30 phút so với giờ hẹn thì không nhận như bình thường
 export const SO_PHUT_DAT_TRUOC_TOI_THIEU = 30;
+export const TOI_DA_LICH_CUNG_BAC_SI_MOI_NGAY = 1; // mỗi ngày chỉ đặt tối đa 1 lịch với cùng 1 bác sĩ
+export const TOI_DA_LICH_MOI_NGAY = 2; // mỗi ngày đặt tối đa 2 lịch khám (mọi bác sĩ)
+export const TOI_DA_LICH_SAP_TOI = 5; // tổng lịch hoạt động từ hôm nay trở đi tối đa 5
+
+export interface SoDemLichBenhNhan {
+  cungBacSiTrongNgay: number;
+  trongNgay: number;
+  sapToi: number;
+}
+
+/** Kiểm tra 3 giới hạn đặt lịch của bệnh nhân; trả câu lỗi tiếng Việt hoặc null nếu hợp lệ. */
+export function kiemTraGioiHanDatLich(dem: SoDemLichBenhNhan): string | null {
+  if (dem.cungBacSiTrongNgay >= TOI_DA_LICH_CUNG_BAC_SI_MOI_NGAY) {
+    return `Bạn đã có lịch với bác sĩ này trong ngày. Mỗi ngày chỉ đặt tối đa ${TOI_DA_LICH_CUNG_BAC_SI_MOI_NGAY} lịch với cùng một bác sĩ.`;
+  }
+  if (dem.trongNgay >= TOI_DA_LICH_MOI_NGAY) {
+    return `Mỗi ngày bạn chỉ đặt tối đa ${TOI_DA_LICH_MOI_NGAY} lịch khám.`;
+  }
+  if (dem.sapToi >= TOI_DA_LICH_SAP_TOI) {
+    return `Bạn đang có ${TOI_DA_LICH_SAP_TOI} lịch chưa khám. Hãy khám hoặc hủy bớt trước khi đặt thêm.`;
+  }
+  return null;
+}
 export function gioSangPhut(gio: string): number {
   const [h, p] = gio.split(':');
   return Number(h) * 60 + Number(p);

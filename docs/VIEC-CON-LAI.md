@@ -41,7 +41,7 @@
 - [ ] Bước 5c (backend) `@docs/prompts/05c-le-tan-hoan-tac-den-va-huy-luot.md`: lễ tân hoàn tác "đã đến" nhầm và hủy lượt khám. Hai nút tương ứng trên trang lễ tân làm ở bước 09.
 - [ ] Bước 9a `@docs/prompts/09a-giao-dien-ho-so-bac-si.md` (yêu cầu của thầy: chỉ chuột vào bác sĩ thì hiện hồ sơ; làm được ngay sau 8b).
 - [ ] Bước 9b `@docs/prompts/09b-giao-dien-quan-tri-ho-so-bac-si.md` (quản trị nhập và sửa hồ sơ bác sĩ; làm sau 8d và 9a).
-- [ ] Bước 09 (giao diện lịch làm việc): khung `full: true` thì tô đen; bác sĩ `hasShift: false` thì không cho chọn; ngày có `bookingOpen: false` thì ghi "Chưa mở đặt, mở vào Chủ nhật".
+- [ ] Bước 09 làm ba lượt, sau 9b: `@docs/prompts/09c-giao-dien-le-tan-nut-moi.md` (lễ tân: dời lịch, không đến, hoàn tác, hủy lượt, báo nghỉ), `@docs/prompts/09d-giao-dien-xep-ca-quan-tri.md` (trang xếp ca của quản trị), `@docs/prompts/09e-giao-dien-lich-bac-si-khung-den-chuong.md` (lịch của bác sĩ, khung đầy tô đen, chuông thông báo). Các file này thay file cũ `docs/prompts/09-giao-dien-lich-lam-viec.md` (xóa file cũ đó).
 - [ ] Bước 6c (backend + trang bác sĩ) `@docs/prompts/06c-bac-si-goi-vao-kham-theo-thu-tu.md`: bác sĩ chỉ gọi được người đầu hàng chờ, "Đang khám" lưu thật (`DANG_KHAM`), có "bỏ qua" khi bệnh nhân vắng mặt. Phát hiện 01/12. Làm sau 8c, trước 8d.
 - [ ] (Tùy chọn, 09) Trang "Hồ sơ bệnh nhân" của lễ tân đang chỉ hiện lịch hôm nay; cần endpoint lấy lịch sử khám của một bệnh nhân nếu thầy yêu cầu.
 - [ ] Ngày `26/10/2026` ở góc trang bác sĩ là `TODAY` giả: 8d sẽ dọn.

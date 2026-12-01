@@ -1,7 +1,4 @@
-/**
- * Test Vitest cho LichHenService (đặt lịch, đổi lịch, hủy lịch).
- * Không cần MySQL – dùng mock repository + mô phỏng khóa pessimistic_write trong bộ nhớ.
- */
+
 import { describe, it, expect, vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
@@ -9,6 +6,7 @@ import { LichHenService } from '../src/lich-hen/lich-hen.service.js';
 import { ThoiGianService } from '../src/dung-chung/thoi-gian.service.js';
 import { LichLamViec, TrangThaiCa } from '../src/lich-lam-viec/lich-lam-viec.entity.js';
 import { LichHen, LoaiDat, TrangThaiLichHen } from '../src/lich-hen/lich-hen.entity.js';
+import { BenhNhan } from '../src/benh-nhan/benh-nhan.entity.js';
 import { BacSi } from '../src/bac-si/bac-si.entity.js';
 import { TrangThaiTaiKhoan } from '../src/tai-khoan/tai-khoan.entity.js';
 import { chuanHoaGio } from '../src/dung-chung/quy-tac-lich.js';
@@ -87,8 +85,20 @@ function taoMoiTruong(cauHinh: {
   const khoaCalls: Array<{ entity: unknown; options: unknown }> = [];
   const demCalls: Array<unknown> = [];
 
-  // Mutex theo bác sĩ để mô phỏng SELECT ... FOR UPDATE (pessimistic_write)
-  const hangDoiKhoa = new Map<number, Promise<void>>();
+  // Mutex theo bác sĩ và bệnh nhân để mô phỏng SELECT ... FOR UPDATE (pessimistic_write)
+  const hangDoiKhoaBacSi = new Map<number, Promise<void>>();
+  const hangDoiKhoaBenhNhan = new Map<number, Promise<void>>();
+
+  const layKhoa = async (hangDoi: Map<number, Promise<void>>, id: number, dsGiaiPhong: Array<() => void>) => {
+    const truoc = hangDoi.get(id) ?? Promise.resolve();
+    let xong!: () => void;
+    const hienTai = new Promise<void>((res) => {
+      xong = res;
+    });
+    hangDoi.set(id, truoc.then(() => hienTai));
+    dsGiaiPhong.push(xong);
+    await truoc;
+  };
 
   const repoLichHen = {
     findOneBy: vi.fn(async (where: { id?: number; benhNhanId?: number }) =>
@@ -149,7 +159,7 @@ function taoMoiTruong(cauHinh: {
 
   const dataSource = {
     transaction: vi.fn(async (cb: (em: unknown) => Promise<unknown>) => {
-      let giaiPhong: (() => void) | null = null;
+      const dsGiaiPhong: Array<() => void> = [];
 
       const em = {
         findOne: vi.fn(async (entity: unknown, opts: { where: { id: number; benhNhanId?: number }; lock?: { mode: string } }) => {
@@ -163,15 +173,14 @@ function taoMoiTruong(cauHinh: {
             );
             return found ? { ...found } : null;
           }
+          if (entity === BenhNhan) {
+            if (opts.lock?.mode === 'pessimistic_write') {
+              await layKhoa(hangDoiKhoaBenhNhan, opts.where.id, dsGiaiPhong);
+            }
+            return Object.values(benhNhanMap).find((bn) => bn.id === opts.where.id) ?? null;
+          }
           if (entity === BacSi && opts.lock?.mode === 'pessimistic_write') {
-            const truoc = hangDoiKhoa.get(opts.where.id) ?? Promise.resolve();
-            let xong!: () => void;
-            const hienTai = new Promise<void>((res) => {
-              xong = res;
-            });
-            hangDoiKhoa.set(opts.where.id, truoc.then(() => hienTai));
-            giaiPhong = xong;
-            await truoc;
+            await layKhoa(hangDoiKhoaBacSi, opts.where.id, dsGiaiPhong);
           }
           if (entity === BacSi && !opts.lock) {
             cauHinh.truocKhiDocBacSiTrongTx?.(bacSiMap);
@@ -196,15 +205,28 @@ function taoMoiTruong(cauHinh: {
           const w = opts.where;
           demCalls.push(w);
           const boQuaId = w.id?._value;
-          const dsTrangThaiBoQua: TrangThaiLichHen[] = w.trangThai?._value?._value ?? [];
 
           return danhSachLich.filter((lh) => {
             if (w.bacSiId !== undefined && lh.bacSiId !== w.bacSiId) return false;
             if (w.benhNhanId !== undefined && lh.benhNhanId !== w.benhNhanId) return false;
-            if (w.ngayKham !== undefined && lh.ngayKham !== w.ngayKham) return false;
+            if (w.ngayKham !== undefined) {
+              if (w.ngayKham._type === 'moreThanOrEqual') {
+                if (lh.ngayKham < w.ngayKham._value) return false;
+              } else if (lh.ngayKham !== w.ngayKham) {
+                return false;
+              }
+            }
             if (w.gioKham !== undefined && chuanHoaGio(lh.gioKham) !== chuanHoaGio(w.gioKham)) return false;
             if (boQuaId !== undefined && lh.id === boQuaId) return false;
-            if (dsTrangThaiBoQua.includes(lh.trangThai)) return false;
+            if (w.trangThai !== undefined) {
+              if (w.trangThai._type === 'not' && w.trangThai._value?._type === 'in') {
+                if ((w.trangThai._value._value as TrangThaiLichHen[]).includes(lh.trangThai)) return false;
+              } else if (w.trangThai._type === 'in') {
+                if (!(w.trangThai._value as TrangThaiLichHen[]).includes(lh.trangThai)) return false;
+              } else if (lh.trangThai !== w.trangThai) {
+                return false;
+              }
+            }
             return true;
           }).length;
         }),
@@ -232,7 +254,7 @@ function taoMoiTruong(cauHinh: {
       try {
         return await cb(em);
       } finally {
-        if (giaiPhong) (giaiPhong as () => void)();
+        for (const giaiPhong of dsGiaiPhong) giaiPhong();
       }
     }),
   };
@@ -323,7 +345,6 @@ describe('LichHenService – đặt lịch (POST /appointments)', () => {
       },
     ];
 
-    // Thứ Tư 2026-12-02: chưa mở đặt tuần sau (2026-12-07)
     const { svc: svcThuTu } = taoMoiTruong({
       gioGiaLap: '2026-12-02T09:00:00',
       caList: caTuanSau,
@@ -336,7 +357,6 @@ describe('LichHenService – đặt lịch (POST /appointments)', () => {
       svcThuTu.datLich({ doctorId: 1, date: '2026-12-07', time: '09:00' }, 10),
     ).rejects.toThrow(BadRequestException);
 
-    // Chủ nhật 2026-12-06: mở đặt tuần sau (2026-12-07..2026-12-13)
     const { svc: svcChuNhat } = taoMoiTruong({
       gioGiaLap: '2026-12-06T09:00:00',
       caList: caTuanSau,
@@ -370,18 +390,14 @@ describe('LichHenService – đặt lịch (POST /appointments)', () => {
         },
       ],
     });
-
-    // Ngày không có ca (2026-11-27)
     await expect(
       svc.datLich({ doctorId: 1, date: '2026-11-27', time: '09:00' }, 10),
     ).rejects.toThrow(ConflictException);
 
-    // Ngày có ca nhưng trạng thái NGHI (2026-11-26)
     await expect(
       svc.datLich({ doctorId: 1, date: '2026-11-26', time: '09:00' }, 10),
     ).rejects.toThrow(ConflictException);
 
-    // Ngày có ca LAM nhưng đặt giờ ngoài ca (12:00)
     await expect(
       svc.datLich({ doctorId: 1, date: '2026-11-25', time: '12:00' }, 10),
     ).rejects.toThrow(ConflictException);
@@ -396,7 +412,6 @@ describe('LichHenService – đặt lịch (POST /appointments)', () => {
       svc.datLich({ doctorId: 1, date: '2026-11-24', time: '09:30' }, 10),
     ).rejects.toThrow('Khung giờ này đã qua hoặc quá sát giờ khám.');
 
-    // 10:00 còn 45 phút -> đặt được
     const kq = await svc.datLich({ doctorId: 1, date: '2026-11-24', time: '10:00' }, 10);
     expect(kq.time).toBe('10:00');
   });
@@ -423,11 +438,9 @@ describe('LichHenService – đặt lịch (POST /appointments)', () => {
       ],
     });
 
-    // Hiện có 2 lịch hiệu lực (id 1, 2) -> người thứ 3 đặt được
     const lan3 = await svc.datLich({ doctorId: 1, date: '2026-11-25', time: '10:00' }, 10);
     expect(lan3.status).toBe(TrangThaiLichHen.DA_DAT);
 
-    // Người thứ 4 -> bị từ chối với 409
     await expect(
       svc.datLich({ doctorId: 1, date: '2026-11-25', time: '10:00' }, 11),
     ).rejects.toThrow(ConflictException);
@@ -498,7 +511,6 @@ describe('LichHenService – đặt lịch (POST /appointments)', () => {
       svc.datLich({ doctorId: 2, date: '2026-11-25', time: '10:00' }, 10),
     ).rejects.toThrow(ConflictException);
 
-    // Mô phỏng lỗi DB ER_DUP_ENTRY (uq_bn_gio)
     const { svc: svcDbErr } = taoMoiTruong({
       saveOverride: async () => {
         const err = new Error('Duplicate entry for key uq_bn_gio') as Error & { code: string; errno: number };
@@ -524,12 +536,10 @@ describe('LichHenService – đổi lịch (PATCH) & hủy lịch (cancel)', () 
       ],
     });
 
-    // Không đổi gì -> lỗi
     await expect(
       svc.doiLich(50, { doctorId: 1, date: '2026-11-25', time: '09:00' }, 10),
     ).rejects.toThrow(BadRequestException);
 
-    // Đổi sang 10:30 cùng ngày -> thành công, giữ nguyên id 50
     const kq = await svc.doiLich(50, { doctorId: 1, date: '2026-11-25', time: '10:30', reason: 'Sốt' }, 10);
     expect(kq).toMatchObject({ id: 50, time: '10:30', reason: 'Sốt' });
     expect(danhSachLich).toHaveLength(1);
@@ -555,10 +565,8 @@ describe('LichHenService – đổi lịch (PATCH) & hủy lịch (cancel)', () 
     expect(kq.cancelReason).toBe('Bệnh nhân tự hủy');
     expect(danhSachLich[0].trangThai).toBe(TrangThaiLichHen.DA_HUY);
 
-    // Hủy lại lần nữa -> không còn DA_DAT -> lỗi
     await expect(svc.huyLich(60, 10)).rejects.toThrow(BadRequestException);
 
-    // Lịch đã qua ngày -> lỗi
     await expect(svc.huyLich(61, 10)).rejects.toThrow(BadRequestException);
   });
 
@@ -575,12 +583,10 @@ describe('LichHenService – đổi lịch (PATCH) & hủy lịch (cancel)', () 
         },
       ],
       lichBanDau: [
-        // Lịch #50 của bệnh nhân 100 tại bác sĩ 1 lúc 09:00
         {
           id: 50, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-25', gioKham: '09:00:00',
           trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
         },
-        // Bác sĩ 2 lúc 09:00 đã có 2 người khác -> còn đúng 1 chỗ
         {
           id: 51, benhNhanId: 201, bacSiId: 2, ngayKham: '2026-11-25', gioKham: '09:00:00',
           trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
@@ -592,20 +598,22 @@ describe('LichHenService – đổi lịch (PATCH) & hủy lịch (cancel)', () 
       ],
     });
 
-    // Đổi từ bác sĩ 1 sang bác sĩ 2 CÙNG ngày giờ 09:00: không được tự đếm chính #50 là trùng giờ
     const kq = await svc.doiLich(50, { doctorId: 2, date: '2026-11-25', time: '09:00' }, 10);
     expect(kq).toMatchObject({ id: 50, doctorId: 2, time: '09:00' });
 
-    // Luôn khóa BacSi trước rồi mới đọc và khóa LichHen để tránh deadlock
+    // Luôn khóa theo thứ tự: BacSi -> BenhNhan -> LichHen để tránh deadlock
     expect(khoaCalls[0]).toEqual({
       entity: BacSi,
       options: { where: { id: 2 }, lock: { mode: 'pessimistic_write' } },
     });
     expect(khoaCalls[1]).toEqual({
+      entity: BenhNhan,
+      options: { where: { id: 100 }, lock: { mode: 'pessimistic_write' } },
+    });
+    expect(khoaCalls[2]).toEqual({
       entity: LichHen,
       options: { where: { id: 50, benhNhanId: 100 }, lock: { mode: 'pessimistic_write' } },
     });
-    // Các truy vấn đếm đều bỏ qua id = 50
     for (const w of demCalls as Array<{ id?: { _value?: number } }>) {
       expect(w.id?._value).toBe(50);
     }
@@ -620,7 +628,6 @@ describe('LichHenService – đổi lịch (PATCH) & hủy lịch (cancel)', () 
         },
       ],
       truocKhiKhoaLichTrongTx: (ds) => {
-        // Mô phỏng lễ tân vừa đổi trạng thái sang DA_DEN ngay trước khi transaction lấy khóa
         ds[0].trangThai = TrangThaiLichHen.DA_DEN;
       },
     });
@@ -652,7 +659,6 @@ describe('LichHenService – đổi lịch (PATCH) & hủy lịch (cancel)', () 
   it('trong transaction: nếu ca vừa chuyển sang NGHI ngay trước khi kiểm tra lại thì từ chối 409', async () => {
     const { svc: svcDat } = taoMoiTruong({
       truocKhiKiemTraCaTrongTx: (dsCa) => {
-        // Mô phỏng quản trị vừa bấm nghỉ đột xuất ngay giữa lúc đặt lịch
         for (const ca of dsCa) {
           if (ca.bacSiId === 1 && ca.ngay === '2026-11-25') {
             ca.trangThai = TrangThaiCa.NGHI;
@@ -737,5 +743,242 @@ describe('LichHenService – đổi lịch (PATCH) & hủy lịch (cancel)', () 
       'Bác sĩ này hiện không nhận lịch. Vui lòng chọn bác sĩ khác.',
     );
     expect(danhSachLich).toHaveLength(0);
+  });
+});
+
+describe('LichHenService – giới hạn đặt lịch mỗi bệnh nhân (4f)', () => {
+  const caHaiBacSiHaiNgay = [
+    {
+      bacSiId: 1, ngay: '2026-11-24', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+      thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+    },
+    {
+      bacSiId: 1, ngay: '2026-11-25', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+      thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+    },
+    {
+      bacSiId: 1, ngay: '2026-11-26', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+      thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+    },
+    {
+      bacSiId: 2, ngay: '2026-11-25', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+      thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+    },
+    {
+      bacSiId: 3, ngay: '2026-11-25', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+      thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+    },
+  ];
+
+  it('đặt lịch thứ hai cùng bác sĩ cùng ngày bị 409; khác ngày thì được', async () => {
+    const { svc } = taoMoiTruong({
+      caList: caHaiBacSiHaiNgay,
+      lichBanDau: [
+        {
+          id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-25', gioKham: '08:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+      ],
+    });
+
+    await expect(
+      svc.datLich({ doctorId: 1, date: '2026-11-25', time: '09:30' }, 10),
+    ).rejects.toThrow(
+      'Bạn đã có lịch với bác sĩ này trong ngày. Mỗi ngày chỉ đặt tối đa 1 lịch với cùng một bác sĩ.',
+    );
+
+    const kq = await svc.datLich({ doctorId: 1, date: '2026-11-26', time: '09:30' }, 10);
+    expect(kq.date).toBe('2026-11-26');
+  });
+
+  it('đặt lịch thứ ba cùng ngày (khác bác sĩ) bị 409; lịch thứ hai khác bác sĩ thì được', async () => {
+    const { svc } = taoMoiTruong({
+      bacSiMap: {
+        1: { id: 1, taiKhoan: { trangThai: TrangThaiTaiKhoan.ACTIVE } },
+        2: { id: 2, taiKhoan: { trangThai: TrangThaiTaiKhoan.ACTIVE } },
+        3: { id: 3, taiKhoan: { trangThai: TrangThaiTaiKhoan.ACTIVE } },
+      },
+      caList: caHaiBacSiHaiNgay,
+      lichBanDau: [
+        {
+          id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-25', gioKham: '08:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+      ],
+    });
+
+    // Lịch thứ hai trong ngày (khác bác sĩ) -> được
+    const lan2 = await svc.datLich({ doctorId: 2, date: '2026-11-25', time: '09:30' }, 10);
+    expect(lan2.doctorId).toBe(2);
+
+    // Lịch thứ ba trong ngày (bác sĩ 3) -> bị 409
+    await expect(
+      svc.datLich({ doctorId: 3, date: '2026-11-25', time: '10:30' }, 10),
+    ).rejects.toThrow('Mỗi ngày bạn chỉ đặt tối đa 2 lịch khám.');
+  });
+
+  it('tính gộp DA_DAT, DA_DEN, DANG_KHAM cho cả 3 giới hạn; bỏ qua DA_HUY, KHONG_DEN và ngày quá khứ (tổng sắp tới)', async () => {
+    const caNhieuNgay = [
+      ...caHaiBacSiHaiNgay,
+      {
+        bacSiId: 1, ngay: '2026-11-27', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+        thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+      },
+      {
+        bacSiId: 2, ngay: '2026-11-28', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+        thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+      },
+    ];
+
+    // 5 lịch sắp tới gồm 3 DA_DAT + 1 DA_DEN + 1 DANG_KHAM, cộng thêm lịch quá khứ, DA_HUY và KHONG_DEN
+    const { svc } = taoMoiTruong({
+      gioGiaLap: '2026-11-24T08:00:00',
+      caList: caNhieuNgay,
+      lichBanDau: [
+        // Hôm nay (2026-11-24): 1 DA_DEN bác sĩ 1 + 1 DANG_KHAM bác sĩ 2
+        {
+          id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '08:30:00',
+          trangThai: TrangThaiLichHen.DA_DEN, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        {
+          id: 2, benhNhanId: 100, bacSiId: 2, ngayKham: '2026-11-24', gioKham: '09:00:00',
+          trangThai: TrangThaiLichHen.DANG_KHAM, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        // Các ngày sắp tới: 3 lịch DA_DAT
+        {
+          id: 3, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-25', gioKham: '09:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        {
+          id: 4, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-26', gioKham: '09:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        {
+          id: 5, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-27', gioKham: '09:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        // Những lịch KHÔNG tính: quá khứ, DA_HUY, KHONG_DEN
+        {
+          id: 6, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-23', gioKham: '09:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        {
+          id: 7, benhNhanId: 100, bacSiId: 2, ngayKham: '2026-11-28', gioKham: '09:30:00',
+          trangThai: TrangThaiLichHen.DA_HUY, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: 'Hủy',
+        },
+        {
+          id: 8, benhNhanId: 100, bacSiId: 2, ngayKham: '2026-11-28', gioKham: '10:00:00',
+          trangThai: TrangThaiLichHen.KHONG_DEN, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+      ],
+    });
+
+    // Đã có 1 lịch DA_DEN với bác sĩ 1 hôm nay -> bị chặn cùng bác sĩ/ngày
+    await expect(
+      svc.datLich({ doctorId: 1, date: '2026-11-24', time: '10:30' }, 10),
+    ).rejects.toThrow(
+      'Bạn đã có lịch với bác sĩ này trong ngày. Mỗi ngày chỉ đặt tối đa 1 lịch với cùng một bác sĩ.',
+    );
+
+    // Đang có 5 lịch sắp tới (DA_DAT + DA_DEN + DANG_KHAM) -> đặt ngày mới bác sĩ mới bị chặn
+    await expect(
+      svc.datLich({ doctorId: 2, date: '2026-11-28', time: '10:30' }, 10),
+    ).rejects.toThrow('Bạn đang có 5 lịch chưa khám. Hãy khám hoặc hủy bớt trước khi đặt thêm.');
+
+    // Hủy 1 lịch DA_DAT -> còn 4 lịch sắp tới -> đặt lại được vào ngày 28
+    await svc.huyLich(5, 10);
+    const kq = await svc.datLich({ doctorId: 2, date: '2026-11-28', time: '10:30' }, 10);
+    expect(kq.date).toBe('2026-11-28');
+  });
+
+  it('đổi lịch (PATCH) bỏ qua chính lịch đang đổi nhưng vẫn kiểm tra giới hạn với các lịch khác', async () => {
+    const { svc } = taoMoiTruong({
+      bacSiMap: {
+        1: { id: 1, taiKhoan: { trangThai: TrangThaiTaiKhoan.ACTIVE } },
+        2: { id: 2, taiKhoan: { trangThai: TrangThaiTaiKhoan.ACTIVE } },
+        3: { id: 3, taiKhoan: { trangThai: TrangThaiTaiKhoan.ACTIVE } },
+      },
+      caList: [
+        ...caHaiBacSiHaiNgay,
+        {
+          bacSiId: 1, ngay: '2026-11-27', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+          thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+        },
+        {
+          bacSiId: 1, ngay: '2026-11-28', gioBatDau: '08:00:00', gioKetThuc: '11:30:00',
+          thoiLuongPhut: 30, trangThai: TrangThaiCa.LAM,
+        },
+      ],
+      lichBanDau: [
+        // 5 lịch sắp tới (id 10 là lịch đang đổi)
+        {
+          id: 10, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-25', gioKham: '08:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        {
+          id: 11, benhNhanId: 100, bacSiId: 2, ngayKham: '2026-11-25', gioKham: '09:30:00',
+          trangThai: TrangThaiLichHen.DA_DEN, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        {
+          id: 12, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-26', gioKham: '08:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        {
+          id: 13, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-27', gioKham: '08:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+        {
+          id: 14, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-28', gioKham: '08:30:00',
+          trangThai: TrangThaiLichHen.DANG_KHAM, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+      ],
+    });
+
+    // Đổi giờ sang khung khác cùng bác sĩ 1 cùng ngày (dù đang có 5 lịch sắp tới) -> được
+    const doiCungBacSi = await svc.doiLich(10, { doctorId: 1, date: '2026-11-25', time: '10:30' }, 10);
+    expect(doiCungBacSi.time).toBe('10:30');
+
+    // Đổi lịch 10 sang bác sĩ 2 cùng ngày 25 (đã có lịch 11 với bác sĩ 2) -> bị chặn 1 lịch/bác sĩ/ngày
+    await expect(
+      svc.doiLich(10, { doctorId: 2, date: '2026-11-25', time: '10:30' }, 10),
+    ).rejects.toThrow(
+      'Bạn đã có lịch với bác sĩ này trong ngày. Mỗi ngày chỉ đặt tối đa 1 lịch với cùng một bác sĩ.',
+    );
+
+    // Đổi lịch 12 (ngày 26) sang bác sĩ 3 ngày 25 (đã có lịch 10 và 11 ngày 25) -> bị chặn 2 lịch/ngày
+    await expect(
+      svc.doiLich(12, { doctorId: 3, date: '2026-11-25', time: '11:00' }, 10),
+    ).rejects.toThrow('Mỗi ngày bạn chỉ đặt tối đa 2 lịch khám.');
+  });
+
+  it('hai yêu cầu đặt song song cùng bệnh nhân (hai bác sĩ khác nhau, cùng ngày, đã có 1 lịch) -> chỉ 1 thành công', async () => {
+    const { svc } = taoMoiTruong({
+      bacSiMap: {
+        1: { id: 1, taiKhoan: { trangThai: TrangThaiTaiKhoan.ACTIVE } },
+        2: { id: 2, taiKhoan: { trangThai: TrangThaiTaiKhoan.ACTIVE } },
+        3: { id: 3, taiKhoan: { trangThai: TrangThaiTaiKhoan.ACTIVE } },
+      },
+      caList: caHaiBacSiHaiNgay,
+      lichBanDau: [
+        {
+          id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-25', gioKham: '08:30:00',
+          trangThai: TrangThaiLichHen.DA_DAT, loaiDat: LoaiDat.ONLINE, lyDoKham: null, lyDoHuy: null,
+        },
+      ],
+    });
+
+    const ketQua = await Promise.allSettled([
+      svc.datLich({ doctorId: 2, date: '2026-11-25', time: '09:30' }, 10),
+      svc.datLich({ doctorId: 3, date: '2026-11-25', time: '10:30' }, 10),
+    ]);
+
+    const thanhCong = ketQua.filter((r) => r.status === 'fulfilled');
+    const thatBai = ketQua.filter((r) => r.status === 'rejected');
+    expect(thanhCong).toHaveLength(1);
+    expect(thatBai).toHaveLength(1);
+    expect((thatBai[0] as PromiseRejectedResult).reason).toBeInstanceOf(ConflictException);
+    expect(((thatBai[0] as PromiseRejectedResult).reason as Error).message).toBe(
+      'Mỗi ngày bạn chỉ đặt tối đa 2 lịch khám.',
+    );
   });
 });

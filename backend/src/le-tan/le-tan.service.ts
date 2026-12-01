@@ -85,6 +85,9 @@ function laLoiTrungDb(err: unknown): { trung: boolean; message: string } {
 
 @Injectable()
 export class LeTanService {
+  // Lưu STT cao nhất đã cấp theo ngày trong tiến trình để không tái sử dụng số cũ sau khi hoàn tác
+  private readonly sttCaoNhatTheoNgay = new Map<string, number>();
+
   constructor(
     @InjectRepository(LichHen) private readonly repoLichHen: Repository<LichHen>,
     @InjectRepository(BenhNhan) private readonly repoBenhNhan: Repository<BenhNhan>,
@@ -131,7 +134,7 @@ export class LeTanService {
 
   // ---- Xác nhận bệnh nhân đến (DA_DAT -> DA_DEN) ----
   async xacNhanDen(id: number) {
-    return this._chayCoThuLaiStt(() =>
+    const ketQua = await this._chayCoThuLaiStt(() =>
       this.dataSource.transaction(async (em) => {
         const homNay = this.thoiGian.homNay();
         const gioHienTai = this.thoiGian.gioHienTai();
@@ -148,20 +151,25 @@ export class LeTanService {
         await this._chuyenLichDen(em, lich, homNay, gioHienTai);
 
         return {
-          id: lich.id,
-          queueNo: lich.soThuTu,
-          status: lich.trangThai,
-          time: chuanHoaGio(lich.gioKham),
-          arrivedAt: chuanHoaGio(lich.gioDen!),
-          priorityTime: gioUuTien(lich.gioKham, lich.gioDen!),
+          ngayKham: homNay,
+          data: {
+            id: lich.id,
+            queueNo: lich.soThuTu,
+            status: lich.trangThai,
+            time: chuanHoaGio(lich.gioKham),
+            arrivedAt: chuanHoaGio(lich.gioDen!),
+            priorityTime: gioUuTien(lich.gioKham, lich.gioDen!),
+          },
         };
       }),
     );
+    this._ghiNhanSttDaCap(ketQua.ngayKham, ketQua.data.queueNo);
+    return ketQua.data;
   }
 
   // ---- Dời lịch cho bệnh nhân đến trễ quá 30 phút (giữ nguyên bác sĩ) ----
   async doiLichTre(id: number) {
-    return this._chayCoThuLaiStt(() =>
+    const ketQua = await this._chayCoThuLaiStt(() =>
       this.dataSource.transaction(async (em) => {
         const homNay = this.thoiGian.homNay();
         const gioHienTai = this.thoiGian.gioHienTai();
@@ -222,15 +230,20 @@ export class LeTanService {
         await em.save(LichHen, lich);
 
         return {
-          id: lich.id,
-          doctorId: lich.bacSiId,
-          time: chuanHoaGio(lich.gioKham),
-          queueNo: lich.soThuTu,
-          status: lich.trangThai,
-          priorityTime: gioUuTien(lich.gioKham, lich.gioDen),
+          ngayKham: homNay,
+          data: {
+            id: lich.id,
+            doctorId: lich.bacSiId,
+            time: chuanHoaGio(lich.gioKham),
+            queueNo: lich.soThuTu,
+            status: lich.trangThai,
+            priorityTime: gioUuTien(lich.gioKham, lich.gioDen),
+          },
         };
       }),
     );
+    this._ghiNhanSttDaCap(ketQua.ngayKham, ketQua.data.queueNo);
+    return ketQua.data;
   }
 
   // ---- Báo không đến (DA_DAT -> KHONG_DEN) ----
@@ -266,7 +279,7 @@ export class LeTanService {
 
   // ---- Cấp số mới cho bệnh nhân đã đến nhưng bị bỏ lượt ----
   async capSoMoi(id: number) {
-    return this._chayCoThuLaiStt(() =>
+    const ketQua = await this._chayCoThuLaiStt(() =>
       this.dataSource.transaction(async (em) => {
         const homNay = this.thoiGian.homNay();
         const gioHienTai = this.thoiGian.gioHienTai();
@@ -276,6 +289,7 @@ export class LeTanService {
           throw new BadRequestException('Chỉ cấp số mới cho bệnh nhân đã đến và đang chờ.');
         }
 
+        const sttCu = lich.soThuTu;
         const soThuTu = await this._laySoThuTuTiepTheo(em, homNay);
         lich.soThuTu = soThuTu;
         lich.gioDen = gioHienTai;
@@ -283,13 +297,103 @@ export class LeTanService {
         await em.save(LichHen, lich);
 
         return {
-          id: lich.id,
-          queueNo: lich.soThuTu,
-          arrivedAt: chuanHoaGio(lich.gioDen),
-          priorityTime: gioUuTien(lich.gioKham, lich.gioDen),
+          ngayKham: homNay,
+          sttCu,
+          data: {
+            id: lich.id,
+            queueNo: lich.soThuTu,
+            arrivedAt: chuanHoaGio(lich.gioDen),
+            priorityTime: gioUuTien(lich.gioKham, lich.gioDen),
+          },
         };
       }),
     );
+    this._ghiNhanSttDaCap(ketQua.ngayKham, ketQua.sttCu);
+    this._ghiNhanSttDaCap(ketQua.ngayKham, ketQua.data.queueNo);
+    return ketQua.data;
+  }
+
+  // ---- Hoàn tác "đã đến" (DA_DEN -> DA_DAT, chỉ lịch đặt trước hôm nay) ----
+  async hoanTacDen(id: number) {
+    const ketQua = await this.dataSource.transaction(async (em) => {
+      const homNay = this.thoiGian.homNay();
+      const lich = await this._docVaKhoaLich(em, id);
+
+      if (lich.ngayKham !== homNay) {
+        throw new BadRequestException('Chỉ hoàn tác được lịch của hôm nay.');
+      }
+      if (lich.trangThai !== TrangThaiLichHen.DA_DEN) {
+        throw new BadRequestException('Chỉ hoàn tác được lịch đã đến và chưa khám.');
+      }
+      if (lich.loaiDat === LoaiDat.VANG_LAI) {
+        throw new BadRequestException('Khám vãng lai không hoàn tác được, hãy chọn "Hủy lượt khám".');
+      }
+
+      const sttCu = lich.soThuTu;
+      const daCapNhat = await em.update(
+        LichHen,
+        { id: lich.id, trangThai: TrangThaiLichHen.DA_DEN },
+        {
+          trangThai: TrangThaiLichHen.DA_DAT,
+          soThuTu: null,
+          gioDen: null,
+        },
+      );
+      if ((daCapNhat.affected ?? 0) !== 1) {
+        throw new BadRequestException('Chỉ hoàn tác được lịch đã đến và chưa khám.');
+      }
+
+      return {
+        ngayKham: homNay,
+        sttCu,
+        data: {
+          id: lich.id,
+          status: TrangThaiLichHen.DA_DAT,
+          queueNo: null,
+          arrivedAt: null,
+        },
+      };
+    });
+    this._ghiNhanSttDaCap(ketQua.ngayKham, ketQua.sttCu);
+    return ketQua.data;
+  }
+
+  // ---- Hủy lượt khám (DA_DEN -> DA_HUY, giữ nguyên số thứ tự và giờ đến) ----
+  async huyLuot(id: number) {
+    const ketQua = await this.dataSource.transaction(async (em) => {
+      const homNay = this.thoiGian.homNay();
+      const lich = await this._docVaKhoaLich(em, id);
+
+      if (lich.ngayKham !== homNay) {
+        throw new BadRequestException('Chỉ hủy được lượt khám của hôm nay.');
+      }
+      if (lich.trangThai !== TrangThaiLichHen.DA_DEN) {
+        throw new BadRequestException('Chỉ hủy được lượt khám đã đến và chưa khám.');
+      }
+
+      const daCapNhat = await em.update(
+        LichHen,
+        { id: lich.id, trangThai: TrangThaiLichHen.DA_DEN },
+        {
+          trangThai: TrangThaiLichHen.DA_HUY,
+          lyDoHuy: 'Lễ tân hủy lượt',
+        },
+      );
+      if ((daCapNhat.affected ?? 0) !== 1) {
+        throw new BadRequestException('Chỉ hủy được lượt khám đã đến và chưa khám.');
+      }
+
+      return {
+        ngayKham: homNay,
+        data: {
+          id: lich.id,
+          status: TrangThaiLichHen.DA_HUY,
+          queueNo: lich.soThuTu,
+        },
+      };
+    });
+    this._ghiNhanSttDaCap(ketQua.ngayKham, ketQua.data.queueNo);
+    return ketQua.data;
   }
 
   // ---- Đăng ký khám vãng lai (POST /reception/walk-ins) ----
@@ -313,7 +417,7 @@ export class LeTanService {
     // Tìm theo đúng họ tên + SĐT; nếu chưa có thì tạo (gặp ER_DUP_ENTRY do tạo song song thì đọc lại)
     const benhNhan = await this._timHoacTaoBenhNhan(hoTen, sdt, namSinh, gioiTinh);
 
-    return this._chayCoThuLaiStt(() =>
+    const ketQua = await this._chayCoThuLaiStt(() =>
       this.dataSource.transaction(async (em) => {
         const homNay = this.thoiGian.homNay();
         const gioHienTai = this.thoiGian.gioHienTai();
@@ -359,12 +463,15 @@ export class LeTanService {
             // Đang DA_DAT với đúng bác sĩ này -> xử lý giống arrive ở 05a
             await this._chuyenLichDen(em, lichKhoa, homNay, gioHienTai, dto.reason !== undefined ? lyDo : undefined);
             return {
-              id: lichKhoa.id,
-              patientId: benhNhan.id,
-              queueNo: lichKhoa.soThuTu,
-              time: chuanHoaGio(lichKhoa.gioKham),
-              status: lichKhoa.trangThai,
-              priorityTime: gioUuTien(lichKhoa.gioKham, lichKhoa.gioDen!),
+              ngayKham: homNay,
+              data: {
+                id: lichKhoa.id,
+                patientId: benhNhan.id,
+                queueNo: lichKhoa.soThuTu,
+                time: chuanHoaGio(lichKhoa.gioKham),
+                status: lichKhoa.trangThai,
+                priorityTime: gioUuTien(lichKhoa.gioKham, lichKhoa.gioDen!),
+              },
             };
           }
           throw new ConflictException(
@@ -407,15 +514,20 @@ export class LeTanService {
 
         const daLuu = await em.save(LichHen, lichMoi);
         return {
-          id: daLuu.id,
-          patientId: benhNhan.id,
-          queueNo: daLuu.soThuTu,
-          time: chuanHoaGio(daLuu.gioKham),
-          status: daLuu.trangThai,
-          priorityTime: gioUuTien(daLuu.gioKham, daLuu.gioDen!),
+          ngayKham: homNay,
+          data: {
+            id: daLuu.id,
+            patientId: benhNhan.id,
+            queueNo: daLuu.soThuTu,
+            time: chuanHoaGio(daLuu.gioKham),
+            status: daLuu.trangThai,
+            priorityTime: gioUuTien(daLuu.gioKham, daLuu.gioDen!),
+          },
         };
       }),
     );
+    this._ghiNhanSttDaCap(ketQua.ngayKham, ketQua.data.queueNo);
+    return ketQua.data;
   }
 
   // ---- Tìm hồ sơ bệnh nhân theo họ tên hoặc SĐT (GET /reception/patients?q=) ----
@@ -509,6 +621,10 @@ export class LeTanService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!lich) throw new NotFoundException('Không tìm thấy lịch hẹn.');
+
+      if (lich.trangThai === TrangThaiLichHen.DANG_KHAM) {
+        throw new BadRequestException('Bệnh nhân đang được khám, không đổi được.');
+      }
 
       const chuaKhamXong =
         lich.ngayKham >= homNay &&
@@ -843,7 +959,17 @@ export class LeTanService {
       where: { ngayKham: ngay, soThuTu: Not(IsNull()) },
       order: { soThuTu: 'DESC' },
     });
-    return (lichLonNhat?.soThuTu ?? 0) + 1;
+    const maxDb = lichLonNhat?.soThuTu ?? 0;
+    const maxDaCap = this.sttCaoNhatTheoNgay.get(ngay) ?? 0;
+    return Math.max(maxDb, maxDaCap) + 1;
+  }
+
+  private _ghiNhanSttDaCap(ngay: string, soThuTu: number | null | undefined) {
+    if (!soThuTu) return;
+    const hienTai = this.sttCaoNhatTheoNgay.get(ngay) ?? 0;
+    if (soThuTu > hienTai) {
+      this.sttCaoNhatTheoNgay.set(ngay, soThuTu);
+    }
   }
 
   private _demSoLichTheoGio(dsLich: LichHen[]): Map<string, number> {

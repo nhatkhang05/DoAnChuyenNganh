@@ -289,7 +289,7 @@ describe('Dược sĩ & Thu ngân – Bước 6b', () => {
         {
           id: 1, benhNhanId: 100, bacSiId: 1, ngayKham: '2026-11-24', gioKham: '09:00:00',
           gioDen: '08:55:00', soThuTu: 1, loaiDat: LoaiDat.ONLINE, lyDoKham: 'Sốt',
-          trangThai: TrangThaiLichHen.DA_DEN,
+          trangThai: TrangThaiLichHen.DANG_KHAM,
         },
       ],
     });

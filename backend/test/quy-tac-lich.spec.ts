@@ -4,6 +4,7 @@ import {
   denTreQuaMuc,
   gioUuTien,
   khungConDatDuoc,
+  kiemTraGioiHanDatLich,
   ngayDatToiDa,
   sapXepHangDoi,
   sinhKhungGio,
@@ -100,5 +101,23 @@ describe('ngayDatToiDa (tuần sau chỉ mở đặt vào Chủ nhật)', () => 
     expect(ngayDatToiDa('2026-12-05')).toBe('2026-12-06');
     expect(ngayDatToiDa('2026-12-06')).toBe('2026-12-13');
     expect(ngayDatToiDa('2026-12-27')).toBe('2027-01-03');
+  });
+});
+
+describe('kiemTraGioiHanDatLich', () => {
+  it('hợp lệ khi dưới cả 3 giới hạn', () => {
+    expect(kiemTraGioiHanDatLich({ cungBacSiTrongNgay: 0, trongNgay: 1, sapToi: 4 })).toBeNull();
+  });
+
+  it('trả đúng câu lỗi cho từng giới hạn và đúng thứ tự ưu tiên', () => {
+    expect(kiemTraGioiHanDatLich({ cungBacSiTrongNgay: 1, trongNgay: 2, sapToi: 5 })).toBe(
+      'Bạn đã có lịch với bác sĩ này trong ngày. Mỗi ngày chỉ đặt tối đa 1 lịch với cùng một bác sĩ.',
+    );
+    expect(kiemTraGioiHanDatLich({ cungBacSiTrongNgay: 0, trongNgay: 2, sapToi: 5 })).toBe(
+      'Mỗi ngày bạn chỉ đặt tối đa 2 lịch khám.',
+    );
+    expect(kiemTraGioiHanDatLich({ cungBacSiTrongNgay: 0, trongNgay: 1, sapToi: 5 })).toBe(
+      'Bạn đang có 5 lịch chưa khám. Hãy khám hoặc hủy bớt trước khi đặt thêm.',
+    );
   });
 });
