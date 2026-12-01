@@ -7,9 +7,11 @@ export const LOI_MAT_KET_NOI = 'Không kết nối được máy chủ. Vui lòn
 
 export class LoiApi extends Error {
   status: number
-  constructor(message: string, status: number) {
+  duLieu?: unknown
+  constructor(message: string, status: number, duLieu?: unknown) {
     super(message)
     this.status = status
+    this.duLieu = duLieu
   }
 }
 
@@ -101,7 +103,7 @@ export async function goiApi<T>(phuongThuc: string, duongDan: string, body?: unk
       }
       throw new LoiApi(THONG_BAO_HET_PHIEN, 401)
     }
-    throw new LoiApi(trichThongBao(duLieu), res.status)
+    throw new LoiApi(trichThongBao(duLieu), res.status, duLieu)
   }
 
   return duLieu as T

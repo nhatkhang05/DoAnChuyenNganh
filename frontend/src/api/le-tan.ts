@@ -8,7 +8,7 @@ import {
   trangThaiLichChiTietTuApi,
   trangThaiLichTuApi,
 } from './chuyen-doi'
-import { goiApi } from './client'
+import { goiApi, LoiApi } from './client'
 
 // ---- Kiểu dữ liệu dùng cho giao diện lễ tân ----
 
@@ -26,6 +26,7 @@ export interface LichHomNayLeTan {
   arrivedAt: string | null // HH:mm theo giờ Việt Nam
   queueNo: number | null
   status: AppointmentStatus
+  dangKham: boolean
   khongDen: boolean
   walkIn: boolean
   reason: string | null
@@ -61,6 +62,25 @@ export interface KetQuaCapSoMoi {
   queueNo: number
   arrivedAt: string
   priorityTime: string
+}
+
+export interface KetQuaHoanTacDen {
+  id: number
+  status: AppointmentStatus
+  queueNo: null
+  arrivedAt: null
+}
+
+export interface KetQuaHuyLuot {
+  id: number
+  status: AppointmentStatus
+  queueNo: number | null
+}
+
+export interface GoiYBacSiTre {
+  doctorId: number
+  fullName: string
+  freeSpots: number
 }
 
 export interface DuLieuVangLai {
@@ -228,6 +248,7 @@ export async function layLichHomNay(doctorId?: number): Promise<LichHomNayLeTan[
       time: gioGhiNhanSangHHmm(lh.time),
       arrivedAt: lh.arrivedAt ? gioGhiNhanSangHHmm(lh.arrivedAt) : null,
       status: tt.status,
+      dangKham: lh.status === 'DANG_KHAM',
       khongDen: tt.khongDen,
     }
   })
@@ -268,6 +289,51 @@ export async function capSoMoiApi(id: number): Promise<KetQuaCapSoMoi> {
     ...kq,
     arrivedAt: gioGhiNhanSangHHmm(kq.arrivedAt),
   }
+}
+
+export async function hoanTacDenApi(id: number): Promise<KetQuaHoanTacDen> {
+  const kq = await goiApi<{ id: number; status: string; queueNo: null; arrivedAt: null }>(
+    'POST',
+    `/reception/appointments/${id}/undo-arrival`,
+  )
+  return {
+    ...kq,
+    status: trangThaiLichTuApi(kq.status),
+  }
+}
+
+export async function huyLuotApi(id: number): Promise<KetQuaHuyLuot> {
+  const kq = await goiApi<{ id: number; status: string; queueNo: number | null }>(
+    'POST',
+    `/reception/appointments/${id}/cancel-visit`,
+  )
+  return {
+    ...kq,
+    status: trangThaiLichTuApi(kq.status),
+  }
+}
+
+export function laLoiDenTre(err: unknown): boolean {
+  if (!(err instanceof LoiApi) || !err.duLieu || typeof err.duLieu !== 'object') return false
+  return (err.duLieu as { code?: unknown }).code === 'DEN_TRE'
+}
+
+export function trichGoiYHetCho(err: unknown): GoiYBacSiTre[] | null {
+  if (!(err instanceof LoiApi) || err.status !== 409 || !err.duLieu || typeof err.duLieu !== 'object') {
+    return null
+  }
+  const options = (err.duLieu as { options?: unknown }).options
+  if (!options || typeof options !== 'object' || !('suggestions' in options)) return null
+  const raw = (options as { suggestions?: unknown }).suggestions
+  if (!Array.isArray(raw)) return null
+  return raw
+    .filter((item): item is GoiYBacSiTre => (
+      typeof item === 'object' &&
+      item !== null &&
+      typeof (item as { doctorId?: unknown }).doctorId === 'number' &&
+      typeof (item as { fullName?: unknown }).fullName === 'string' &&
+      typeof (item as { freeSpots?: unknown }).freeSpots === 'number'
+    ))
 }
 
 export async function dangKyVangLaiApi(duLieu: DuLieuVangLai): Promise<KetQuaVangLai> {

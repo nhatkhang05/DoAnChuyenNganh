@@ -4,6 +4,7 @@ import { useSession } from '../phien/useSession'
 import { roleLabel } from '../config'
 import { chuCaiDau } from '../lib/dinh-dang'
 import BieuTuong, { type TenBieuTuong } from './BieuTuong'
+import ChuongThongBao from './ChuongThongBao'
 import type { Role } from '../types'
 
 interface NavItem { to: string; icon: TenBieuTuong; label: string; end?: boolean }
@@ -15,6 +16,7 @@ const nav: Partial<Record<Role, NavItem[]>> = {
   ],
   doctor: [
     { to: '/bac-si', icon: 'steth', label: 'Khám bệnh', end: true },
+    { to: '/bac-si/lich-cua-toi', icon: 'cal', label: 'Lịch của tôi' },
     { to: '/bac-si/da-kham', icon: 'folder', label: 'Đã khám hôm nay' },
   ],
   pharmacist: [
@@ -29,6 +31,7 @@ const nav: Partial<Record<Role, NavItem[]>> = {
     { to: '/quan-tri', icon: 'chart', label: 'Thống kê, báo cáo', end: true },
     { to: '/quan-tri/tai-khoan', icon: 'shield', label: 'Tài khoản và phân quyền' },
     { to: '/quan-tri/danh-muc', icon: 'folder', label: 'Danh mục' },
+    { to: '/quan-tri/lich-lam-viec', icon: 'cal', label: 'Lịch làm việc' },
   ],
 }
 
@@ -94,9 +97,10 @@ export default function BoCucNhanVien() {
           <div className="rounded-xl bg-white px-3.5 py-2.5 text-sm font-medium shadow-[0_1px_2px_rgba(16,60,56,.05)]">
             {homNayGiaoDien()}
           </div>
-          <div className="relative flex size-[46px] items-center justify-center rounded-[14px] bg-white text-[#33504e] shadow-[0_1px_2px_rgba(16,60,56,.05)]">
-            <BieuTuong name="bell" size={22} />
-          </div>
+          <ChuongThongBao
+            buttonClassName="relative flex size-[46px] items-center justify-center rounded-[14px] bg-white text-[#33504e] shadow-[0_1px_2px_rgba(16,60,56,.05)]"
+            iconSize={22}
+          />
         </header>
         <main className="flex flex-col gap-[22px] px-8 pb-9 pt-1.5">
           <Outlet />

@@ -1,4 +1,3 @@
-// Các hàm thuần cho khoảng ngày và chia cột thống kê (không phụ thuộc múi giờ máy)
 import { BadRequestException } from '@nestjs/common';
 
 export type KhoangThongKeLoai = 'today' | 'week' | 'month';
@@ -23,7 +22,6 @@ function dinhDangNgayUtc(d: Date): string {
   return `${nam}-${thang}-${ng}`;
 }
 
-/** Tạo mốc Date 00:00:00.000 và 23:59:59.999 theo giờ địa phương từ chuỗi YYYY-MM-DD. */
 export function khoangNgay(ngay: string): MocThoiGianNgay {
   const [nam, thang, ng] = ngay.split('-').map(Number);
   return {
@@ -32,13 +30,11 @@ export function khoangNgay(ngay: string): MocThoiGianNgay {
   };
 }
 
-/** Cộng hoặc trừ số ngày trên chuỗi YYYY-MM-DD bằng UTC để tránh lệch múi giờ. */
 export function congNgayChuoi(ngay: string, soNgay: number): string {
   const [nam, thang, ng] = ngay.split('-').map(Number);
   return dinhDangNgayUtc(new Date(Date.UTC(nam, thang - 1, ng + soNgay)));
 }
 
-/** Tính cặp ngày [from, to] cho thống kê theo mốc homNay (YYYY-MM-DD). */
 export function khoangThongKe(
   range: string | undefined,
   homNay: string,

@@ -3,11 +3,13 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   datLichApi,
   doiLichApi,
+  goiYBacSiCungChuyenKhoa,
   layCuaSoDatLich,
   layDanhSachBacSi,
   layKhungGioBacSi,
   layLichCuaToi,
   type BacSiBenhNhan,
+  type GoiYBacSiCungChuyenKhoa,
   type KhungGioBacSi,
   type LichHenBenhNhan,
 } from '../../api/benh-nhan'
@@ -27,6 +29,35 @@ const StepNo = ({ n }: { n: number }) => (
 const Row = ({ label, value }: { label: string; value: string }) => (
   <div className="flex justify-between gap-2.5"><span className="text-muted">{label}</span><b>{value}</b></div>
 )
+
+function GoiYChuyenKhoa({
+  goiY,
+  onChonBacSi,
+  buttonClassName = 'cursor-pointer border-0 bg-transparent p-0 font-bold text-inherit underline',
+}: {
+  goiY: GoiYBacSiCungChuyenKhoa
+  onChonBacSi: (id: number) => void
+  buttonClassName?: string
+}) {
+  if (goiY.conLich.length === 0) return <span>{goiY.thongBao}</span>
+  return (
+    <span>
+      Bác sĩ cùng chuyên khoa còn lịch:{' '}
+      {goiY.conLich.map((d, idx) => (
+        <span key={d.id}>
+          {idx > 0 ? ', ' : ''}
+          <button
+            type="button"
+            onClick={() => onChonBacSi(d.id)}
+            className={buttonClassName}
+          >
+            {d.fullName}
+          </button>
+        </span>
+      ))}
+    </span>
+  )
+}
 
 interface NgayChon {
   date: string
@@ -49,6 +80,7 @@ export default function DatLich() {
   const [editing, setEditing] = useState<LichHenBenhNhan | undefined>(undefined)
 
   const [doctorId, setDoctorId] = useState(0)
+  const [bacSiKhongCaId, setBacSiKhongCaId] = useState<number | null>(null)
   const [selectedDate, setSelectedDate] = useState('')
   const [time, setTime] = useState('')
   const [reason, setReason] = useState('')
@@ -160,6 +192,14 @@ export default function DatLich() {
   const slotsError = slotState?.key === slotKey ? slotState.error : ''
 
   const doctor = doctors.find((d) => d.id === doctorId)
+  const bacSiKhongCaDangXem =
+    doctor && doctor.hasShift === false
+      ? doctor
+      : bacSiKhongCaId
+        ? doctors.find((d) => d.id === bacSiKhongCaId && d.hasShift === false) ?? null
+        : null
+  const goiYBacSi = bacSiKhongCaDangXem ? goiYBacSiCungChuyenKhoa(doctors, bacSiKhongCaDangXem) : null
+  const goiYChoBacSiChon = doctor ? goiYBacSiCungChuyenKhoa(doctors, doctor) : null
   const day = days.find((d) => d.date === selectedDate)
   const touch = () => {
     setDone(false)
@@ -208,7 +248,21 @@ export default function DatLich() {
   )
 
   const coTheDat =
-    !!doctor && doctor.hasShift !== false && !!day && !!time && !lichHoatDongCungBacSi && !submitting && !done
+    !!doctor &&
+    doctor.hasShift !== false &&
+    (!slotsInfo || (slotsInfo.bookingOpen && slotsInfo.hasShift)) &&
+    !!day &&
+    !!time &&
+    !lichHoatDongCungBacSi &&
+    !submitting &&
+    !done
+
+  const chonBacSiTuGoiY = (id: number) => {
+    setDoctorId(id)
+    setBacSiKhongCaId(null)
+    setTime('')
+    touch()
+  }
 
   const submit = async () => {
     if (!doctor || doctor.hasShift === false || !day || !time || lichHoatDongCungBacSi || submitting) return
@@ -256,7 +310,11 @@ export default function DatLich() {
                     bacSi={d}
                     chiMoModalKhiKhongHover
                     khiBamThe={() => {
-                      if (khongCoCa) return
+                      if (khongCoCa) {
+                        setBacSiKhongCaId(d.id)
+                        return
+                      }
+                      setBacSiKhongCaId(null)
                       setDoctorId(d.id)
                       setTime('')
                       touch()
@@ -273,10 +331,15 @@ export default function DatLich() {
                     }`}
                     phanDau={
                       <>
-                        <div className="flex size-11 flex-none items-center justify-center rounded-full bg-brand font-extrabold text-white">{chuCaiDau(d.fullName)}</div>
+                        <div className={`flex size-11 flex-none items-center justify-center rounded-full font-extrabold text-white ${khongCoCa ? 'bg-[#aebbb9]' : 'bg-brand'}`}>{chuCaiDau(d.fullName)}</div>
                         <div>
                           <div className="text-[14.5px] font-bold">{d.fullName}</div>
                           <div className={`text-[13px] ${khongCoCa ? 'text-[#9aa9a7]' : 'text-muted'}`}>{d.specialty}</div>
+                          {khongCoCa && (
+                            <div className="mt-0.5 text-[12px] font-medium text-[#7a8a88]">
+                              Không có lịch làm việc ngày này
+                            </div>
+                          )}
                         </div>
                       </>
                     }
@@ -284,6 +347,12 @@ export default function DatLich() {
                 )
               })}
             </div>
+            {bacSiKhongCaDangXem && goiYBacSi && !(bacSiKhongCaDangXem.id === doctor?.id && slotsInfo && !slotsInfo.bookingOpen) && (
+              <HopThongBao tone="info">
+                <b>{bacSiKhongCaDangXem.fullName}</b> không có lịch làm việc ngày {selectedDate}.{' '}
+                <GoiYChuyenKhoa goiY={goiYBacSi} onChonBacSi={chonBacSiTuGoiY} />
+              </HopThongBao>
+            )}
             {doctor && (
               <div className="rounded-2xl border border-line bg-soft p-4">
                 <div className="mb-2 text-[12.5px] font-bold uppercase tracking-wide text-[#07685f]">Bác sĩ đang chọn</div>
@@ -302,7 +371,7 @@ export default function DatLich() {
                   <button
                     key={d.date}
                     type="button"
-                    onClick={() => { setSelectedDate(d.date); setTime(''); touch() }}
+                    onClick={() => { setSelectedDate(d.date); setBacSiKhongCaId(null); setTime(''); touch() }}
                     className={`w-[72px] cursor-pointer rounded-2xl border py-2.5 ${selectedDate === d.date ? 'border-brand bg-brand text-white' : 'border-[#cfe2df] bg-white text-ink'}`}
                   >
                     <div className="text-[12.5px] font-medium">{d.dow}</div>
@@ -319,7 +388,18 @@ export default function DatLich() {
             ) : slotsInfo && !slotsInfo.bookingOpen ? (
               <div className="text-sm text-muted">Chưa mở đặt, mở vào Chủ nhật</div>
             ) : !doctor || doctor.hasShift === false || (slotsInfo && !slotsInfo.hasShift) || !slotsInfo || slotsInfo.slots.length === 0 ? (
-              <div className="text-sm text-muted">Bác sĩ chưa có ca làm việc trong ngày này.</div>
+              <div className="flex flex-col gap-1.5 text-sm text-muted">
+                <div>Không có lịch làm việc ngày này.</div>
+                {goiYChoBacSiChon && (
+                  <div>
+                    <GoiYChuyenKhoa
+                      goiY={goiYChoBacSiChon}
+                      onChonBacSi={chonBacSiTuGoiY}
+                      buttonClassName="cursor-pointer border-0 bg-transparent p-0 font-bold text-brand underline"
+                    />
+                  </div>
+                )}
+              </div>
             ) : (
               <>
                 {lichHoatDongCungBacSi && (
@@ -331,7 +411,8 @@ export default function DatLich() {
                 )}
                 <div className="flex flex-wrap gap-2.5">
                   {slotsInfo.slots.map((s) => {
-                    const busy = !s.bookable || gioBanCuaToi.has(s.time) || !!lichHoatDongCungBacSi
+                    const laFull = s.full
+                    const busy = laFull || !s.bookable || gioBanCuaToi.has(s.time) || !!lichHoatDongCungBacSi
                     const on = time === s.time
                     return (
                       <button
@@ -339,13 +420,19 @@ export default function DatLich() {
                         type="button"
                         disabled={busy}
                         onClick={() => { setTime(s.time); touch() }}
-                        className={`min-h-[52px] min-w-[92px] cursor-pointer rounded-xl border py-1 text-[14.5px] font-semibold ${
-                          busy ? 'cursor-not-allowed border-[#eceff0] bg-[#eceff0] text-[#9aa9a7] line-through' : on ? 'border-brand bg-brand text-white' : 'border-[#cfe2df] bg-white text-ink hover:border-brand'
+                        className={`min-h-[52px] min-w-[92px] rounded-xl border py-1 text-[14.5px] font-semibold ${
+                          laFull
+                            ? 'cursor-not-allowed border-black bg-black text-white'
+                            : busy
+                              ? 'cursor-not-allowed border-[#eceff0] bg-[#eceff0] text-[#9aa9a7] line-through'
+                              : on
+                                ? 'cursor-pointer border-brand bg-brand text-white'
+                                : 'cursor-pointer border-[#cfe2df] bg-white text-ink hover:border-brand'
                         }`}
                       >
                         {s.time}
                         <span className="block text-[11px] font-normal">
-                          {s.full ? 'đã đủ' : !s.bookable ? 'quá giờ' : `còn ${s.remaining} chỗ`}
+                          {laFull ? 'Đã đủ' : !s.bookable ? 'quá giờ' : gioBanCuaToi.has(s.time) ? 'đã có lịch' : `còn ${s.remaining} chỗ`}
                         </span>
                       </button>
                     )
@@ -354,7 +441,17 @@ export default function DatLich() {
               </>
             )}
 
-            <div className="flex flex-wrap gap-4 text-[13px] text-muted"><span>Mỗi khung giờ nhận tối đa {SLOT_CAPACITY} người</span><span>Ô xám gạch ngang: đã đủ người (hoặc bạn đã có lịch giờ đó)</span></div>
+            <div className="flex flex-wrap items-center gap-4 text-[13px] text-muted">
+              <span>Mỗi khung giờ nhận tối đa {SLOT_CAPACITY} người</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block size-3 rounded bg-black" />
+                Ô đen: đã đủ {SLOT_CAPACITY} người
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block size-3 rounded border border-[#d6dedc] bg-[#eceff0]" />
+                Ô xám gạch ngang: quá giờ hoặc bạn đã có lịch giờ đó
+              </span>
+            </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="ly" className="text-sm font-semibold">Lý do khám (không bắt buộc)</label>
               <textarea id="ly" value={reason} onChange={(e) => { setReason(e.target.value); touch() }} rows={2} maxLength={255} placeholder="Ví dụ: đau họng, ho 3 ngày" className="w-full rounded-xl border border-[#cfe2df] bg-[#f8fbfa] px-3.5 py-3 text-[15px]" />

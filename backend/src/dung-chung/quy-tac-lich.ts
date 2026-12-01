@@ -1,10 +1,10 @@
 
-export const SUC_CHUA_KHUNG = 3; // mỗi khung giờ của 1 bác sĩ nhận tối đa 3 bệnh nhân
-export const SO_PHUT_TRE_TOI_DA = 30; // đến trễ quá 30 phút so với giờ hẹn thì không nhận như bình thường
+export const SUC_CHUA_KHUNG = 3;
+export const SO_PHUT_TRE_TOI_DA = 30;
 export const SO_PHUT_DAT_TRUOC_TOI_THIEU = 30;
-export const TOI_DA_LICH_CUNG_BAC_SI_MOI_NGAY = 1; // mỗi ngày chỉ đặt tối đa 1 lịch với cùng 1 bác sĩ
-export const TOI_DA_LICH_MOI_NGAY = 2; // mỗi ngày đặt tối đa 2 lịch khám (mọi bác sĩ)
-export const TOI_DA_LICH_SAP_TOI = 5; // tổng lịch hoạt động từ hôm nay trở đi tối đa 5
+export const TOI_DA_LICH_CUNG_BAC_SI_MOI_NGAY = 1;
+export const TOI_DA_LICH_MOI_NGAY = 2;
+export const TOI_DA_LICH_SAP_TOI = 5;
 
 export interface SoDemLichBenhNhan {
   cungBacSiTrongNgay: number;
@@ -12,7 +12,6 @@ export interface SoDemLichBenhNhan {
   sapToi: number;
 }
 
-/** Kiểm tra 3 giới hạn đặt lịch của bệnh nhân; trả câu lỗi tiếng Việt hoặc null nếu hợp lệ. */
 export function kiemTraGioiHanDatLich(dem: SoDemLichBenhNhan): string | null {
   if (dem.cungBacSiTrongNgay >= TOI_DA_LICH_CUNG_BAC_SI_MOI_NGAY) {
     return `Bạn đã có lịch với bác sĩ này trong ngày. Mỗi ngày chỉ đặt tối đa ${TOI_DA_LICH_CUNG_BAC_SI_MOI_NGAY} lịch với cùng một bác sĩ.`;
@@ -50,10 +49,7 @@ export function sinhKhungGio(gioBatDau: string, gioKetThuc: string, thoiLuongPhu
   return ketQua;
 }
 
-/**
- * Giờ ưu tiên = giờ hẹn hoặc giờ đến, lấy cái MUỘN hơn.
- * Đến sớm thì chờ đúng lượt hẹn; đến trễ thì xếp theo giờ đến (không chen ngang người đúng giờ).
- */
+
 export function gioUuTien(gioKham: string, gioDen: string): string {
   return gioSangPhut(gioDen) > gioSangPhut(gioKham) ? chuanHoaGio(gioDen) : chuanHoaGio(gioKham);
 }
@@ -64,7 +60,6 @@ export interface MucHangDoi {
   soThuTu: number;
 }
 
-/** Xếp hàng đợi gọi khám: giờ ưu tiên sớm hơn gọi trước; bằng nhau thì ai đến trước, rồi theo số thứ tự. */
 export function sapXepHangDoi<T extends MucHangDoi>(danhSach: T[]): T[] {
   return [...danhSach].sort((a, b) => {
     const uuTien = gioSangPhut(gioUuTien(a.gioKham, a.gioDen)) - gioSangPhut(gioUuTien(b.gioKham, b.gioDen));
@@ -74,22 +69,16 @@ export function sapXepHangDoi<T extends MucHangDoi>(danhSach: T[]): T[] {
     return a.soThuTu - b.soThuTu;
   });
 }
-
-/** Bệnh nhân đến trễ quá mốc cho phép chưa? (mặc định 30 phút sau giờ hẹn) */
 export function denTreQuaMuc(gioKham: string, gioDen: string, toiDaPhut: number = SO_PHUT_TRE_TOI_DA): boolean {
   return gioSangPhut(gioDen) - gioSangPhut(gioKham) > toiDaPhut;
 }
 
 export interface KhungConCho {
-  gio: string; // giờ bắt đầu khung
-  daDat: number; // số lịch không phải DA_HUY đang có trong khung
+  gio: string;
+  daDat: number;
 }
 
-/**
- * Chọn khung gần nhất từ bây giờ cho bệnh nhân vãng lai / bệnh nhân đến trễ quá mốc:
- * lấy khung ĐANG DIỄN RA (bắt đầu <= bây giờ < bắt đầu + thời lượng) hoặc các khung sau đó,
- * miễn còn chỗ (daDat < SUC_CHUA_KHUNG). Không xếp chen vào khung đã đủ. Hết chỗ thì trả null.
- */
+
 export function chonKhungGanNhat(danhSach: KhungConCho[], bayGio: string, thoiLuongPhut: number): string | null {
   const bay = gioSangPhut(bayGio);
   const duKien = [...danhSach]
@@ -98,20 +87,14 @@ export function chonKhungGanNhat(danhSach: KhungConCho[], bayGio: string, thoiLu
   return duKien.length > 0 ? chuanHoaGio(duKien[0].gio) : null;
 }
 
-/** Khung này còn đặt online được không? Còn chỗ và còn cách bây giờ ít nhất 30 phút. */
 export function khungConDatDuoc(gioKhung: string, daDat: number, bayGio: string): boolean {
   if (daDat >= SUC_CHUA_KHUNG) return false;
   return gioSangPhut(gioKhung) - gioSangPhut(bayGio) >= SO_PHUT_DAT_TRUOC_TOI_THIEU;
 }
 
-/**
- * Tính ngày xa nhất bệnh nhân được phép đặt lịch (dạng 'YYYY-MM-DD', không phụ thuộc múi giờ máy).
- * - Thứ Hai đến thứ Bảy: ngày xa nhất = Chủ nhật của tuần này.
- * - Chủ nhật: ngày xa nhất = Chủ nhật của tuần kế tiếp (+7 ngày).
- */
 export function ngayDatToiDa(homNay: string): string {
   const [nam, thang, ng] = homNay.split('-').map(Number);
-  const thu = new Date(Date.UTC(nam, thang - 1, ng)).getUTCDay(); // 0 = Chủ nhật
+  const thu = new Date(Date.UTC(nam, thang - 1, ng)).getUTCDay();
   const dich = new Date(Date.UTC(nam, thang - 1, ng + (7 - thu)));
   const y = dich.getUTCFullYear();
   const m = String(dich.getUTCMonth() + 1).padStart(2, '0');
@@ -119,7 +102,6 @@ export function ngayDatToiDa(homNay: string): string {
   return `${y}-${m}-${d}`;
 }
 
-/** Kiểm tra chuỗi ngày đúng định dạng YYYY-MM-DD và có thật trên lịch. */
 export function laNgayHopLe(ngay: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ngay)) return false;
   const [nam, thang, ng] = ngay.split('-').map(Number);

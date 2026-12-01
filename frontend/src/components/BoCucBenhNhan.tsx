@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useSession } from '../phien/useSession'
 import { chuCaiDau } from '../lib/dinh-dang'
 import BieuTuong, { type TenBieuTuong } from './BieuTuong'
+import ChuongThongBao from './ChuongThongBao'
 
 const items: { to: string; icon: TenBieuTuong; label: string; end?: boolean }[] = [
   { to: '/benh-nhan', icon: 'home', label: 'Trang chủ', end: true },
@@ -39,9 +40,10 @@ export default function BoCucBenhNhan() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3.5">
-          <div className="relative flex size-11 items-center justify-center rounded-[13px] bg-page text-[#33504e]">
-            <BieuTuong name="bell" size={21} />
-          </div>
+          <ChuongThongBao
+            buttonClassName="relative flex size-11 items-center justify-center rounded-[13px] bg-page text-[#33504e]"
+            iconSize={21}
+          />
           <div className="flex items-center gap-2.5">
             <div className="flex size-[42px] items-center justify-center rounded-full bg-deep font-bold text-mint">
               {chuCaiDau(user.name)}

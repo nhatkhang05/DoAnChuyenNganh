@@ -367,3 +367,40 @@ export async function layLichSuKham(): Promise<LichSuKhamBenhNhan[]> {
     paidAt: ls.paidAt ? gioGhiNhanSangHHmm(ls.paidAt) : null,
   }))
 }
+
+export interface GoiYBacSiCungChuyenKhoa {
+  conLich: BacSiBenhNhan[]
+  coBacSiCoCaHetCho: boolean
+  thongBao: string
+}
+
+function cungChuyenKhoa(a: BacSiBenhNhan, b: BacSiBenhNhan): boolean {
+  if (a.specialtyId != null && b.specialtyId != null) {
+    return a.specialtyId === b.specialtyId
+  }
+  return a.specialty === b.specialty
+}
+
+// Tính gợi ý bác sĩ cùng chuyên khoa còn ca và còn chỗ từ danh sách bác sĩ đã tải theo ngày.
+export function goiYBacSiCungChuyenKhoa(
+  danhSach: BacSiBenhNhan[],
+  bacSiMucTieu: BacSiBenhNhan,
+): GoiYBacSiCungChuyenKhoa {
+  const cungKhoaKhac = danhSach.filter(
+    (d) => d.id !== bacSiMucTieu.id && cungChuyenKhoa(d, bacSiMucTieu),
+  )
+  const conLich = cungKhoaKhac.filter(
+    (d) => d.hasShift !== false && (d.freeSpots ?? 0) > 0,
+  )
+  const coBacSiCoCaHetCho =
+    conLich.length === 0 && cungKhoaKhac.some((d) => d.hasShift !== false)
+
+  const thongBao =
+    conLich.length > 0
+      ? `Bác sĩ cùng chuyên khoa còn lịch: ${conLich.map((d) => d.fullName).join(', ')}`
+      : coBacSiCoCaHetCho
+        ? 'Các bác sĩ cùng chuyên khoa ngày này đã hết chỗ, vui lòng chọn ngày khác.'
+        : 'Ngày này chưa có lịch khám, vui lòng chọn ngày khác.'
+
+  return { conLich, coBacSiCoCaHetCho, thongBao }
+}

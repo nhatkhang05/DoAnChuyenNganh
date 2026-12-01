@@ -10,6 +10,7 @@ import {
   mucDichOtpSangApi,
   ngayApiSangGiaoDien,
   ngayGiaoDienSangApi,
+  ngayGioGhiNhanSangGiaoDien,
   nguoiDungTuApi,
   soTienTuApi,
   trangThaiDonTuApi,
@@ -19,6 +20,10 @@ import {
   vaiTroSangApi,
   vaiTroTuApi,
 } from '../src/api/chuyen-doi'
+import { goiYBacSiCungChuyenKhoa, type BacSiBenhNhan } from '../src/api/benh-nhan'
+import { LoiApi } from '../src/api/client'
+import { laLoiDenTre, trichGoiYHetCho } from '../src/api/le-tan'
+import { congNgayApi, laChuNhatApi, tenThuApi, thuHaiCuaTuanApi } from '../src/lib/ngay-thang'
 
 test('chuyển đổi ngày qua lại YYYY-MM-DD <-> dd/MM/yyyy', () => {
   assert.equal(ngayApiSangGiaoDien('2026-11-30'), '30/11/2026')
@@ -83,4 +88,83 @@ test('chuyển đổi giới tính, tiền và người dùng', () => {
   assert.equal(hinhThucThanhToanTuApi(null), null)
   assert.equal(trangThaiDonTuApi('waitingPay'), 'waitingPay')
   assert.equal(trangThaiDonTuApi('KHONG_HOP_LE'), null)
+})
+
+test('nhận diện lỗi DEN_TRE và gợi ý bác sĩ hết chỗ từ LoiApi', () => {
+  const loiTre = new LoiApi('Bệnh nhân đến trễ hơn 30 phút.', 409, {
+    message: 'Bệnh nhân đến trễ hơn 30 phút.',
+    code: 'DEN_TRE',
+  })
+  assert.equal(laLoiDenTre(loiTre), true)
+  assert.equal(trichGoiYHetCho(loiTre), null)
+
+  const loiHetCho = new LoiApi('Bác sĩ này hôm nay đã hết chỗ.', 409, {
+    message: 'Bác sĩ này hôm nay đã hết chỗ.',
+    options: {
+      otherDay: true,
+      suggestions: [{ doctorId: 2, fullName: 'BS. Trần B', freeSpots: 4 }],
+    },
+  })
+  assert.equal(laLoiDenTre(loiHetCho), false)
+  assert.deepEqual(trichGoiYHetCho(loiHetCho), [{ doctorId: 2, fullName: 'BS. Trần B', freeSpots: 4 }])
+
+  const loiKhac = new LoiApi('Bệnh nhân đã có một lịch khám khác vào đúng giờ này.', 409)
+  assert.equal(laLoiDenTre(loiKhac), false)
+  assert.equal(trichGoiYHetCho(loiKhac), null)
+})
+
+test('tính thứ Hai của tuần và nhận diện Chủ nhật theo YYYY-MM-DD', () => {
+  assert.equal(thuHaiCuaTuanApi('2026-12-01'), '2026-11-30') // Thứ 3 -> Thứ 2
+  assert.equal(thuHaiCuaTuanApi('2026-12-06'), '2026-11-30') // Chủ nhật -> Thứ 2 cùng tuần
+  assert.equal(congNgayApi('2026-11-30', 6), '2026-12-06')
+  assert.equal(laChuNhatApi('2026-12-06'), true)
+  assert.equal(laChuNhatApi('2026-12-05'), false)
+  assert.equal(tenThuApi('2026-11-30'), 'Thứ 2')
+  assert.equal(tenThuApi('2026-12-06'), 'Chủ nhật')
+})
+
+test('định dạng ngày giờ thông báo theo múi giờ Việt Nam', () => {
+  assert.equal(ngayGioGhiNhanSangGiaoDien('2026-11-30T10:08:16.656Z'), '17:08 · 30/11/2026')
+  assert.equal(ngayGioGhiNhanSangGiaoDien('2026-11-30T17:05:00.000Z'), '00:05 · 01/12/2026')
+  assert.equal(ngayGioGhiNhanSangGiaoDien(null), '')
+  assert.equal(ngayGioGhiNhanSangGiaoDien('khong-hop-le'), '')
+})
+
+test('gợi ý bác sĩ cùng chuyên khoa còn lịch khi bác sĩ đang chọn không có ca', () => {
+  const taoBs = (id: number, fullName: string, specialtyId: number, specialty: string, hasShift: boolean, freeSpots: number): BacSiBenhNhan => ({
+    id,
+    fullName,
+    specialtyId,
+    specialty,
+    price: 150000,
+    title: null,
+    position: null,
+    strengths: null,
+    experienceYears: null,
+    intro: null,
+    hasShift,
+    freeSpots,
+  })
+
+  const ds: BacSiBenhNhan[] = [
+    taoBs(1, 'BS. A', 1, 'Nội tổng quát', false, 0),
+    taoBs(2, 'BS. B', 1, 'Nội tổng quát', true, 4),
+    taoBs(3, 'BS. C', 1, 'Nội tổng quát', true, 0),
+    taoBs(4, 'BS. D', 2, 'Nhi', false, 0),
+  ]
+
+  const g1 = goiYBacSiCungChuyenKhoa(ds, ds[0])
+  assert.deepEqual(g1.conLich.map((d) => d.fullName), ['BS. B'])
+  assert.equal(g1.thongBao, 'Bác sĩ cùng chuyên khoa còn lịch: BS. B')
+
+  const g2 = goiYBacSiCungChuyenKhoa(ds, ds[3])
+  assert.deepEqual(g2.conLich, [])
+  assert.equal(g2.coBacSiCoCaHetCho, false)
+  assert.equal(g2.thongBao, 'Ngày này chưa có lịch khám, vui lòng chọn ngày khác.')
+
+  const dsHetCho = [taoBs(1, 'BS. A', 1, 'Nội tổng quát', false, 0), taoBs(3, 'BS. C', 1, 'Nội tổng quát', true, 0)]
+  const g3 = goiYBacSiCungChuyenKhoa(dsHetCho, dsHetCho[0])
+  assert.deepEqual(g3.conLich, [])
+  assert.equal(g3.coBacSiCoCaHetCho, true)
+  assert.match(g3.thongBao, /hết chỗ/)
 })

@@ -5,10 +5,12 @@ import BoCucNhanVien from './components/BoCucNhanVien'
 import DangNhap from './pages/DangNhap'
 import TaiKhoan from './pages/quan-tri/TaiKhoan'
 import DanhMuc from './pages/quan-tri/DanhMuc'
+import LichLamViec from './pages/quan-tri/LichLamViec'
 import ThongKe from './pages/quan-tri/ThongKe'
 import HoaDon from './pages/thu-ngan/HoaDon'
 import DaKham from './pages/bac-si/DaKham'
 import KhamBenh from './pages/bac-si/KhamBenh'
+import LichCuaToiBacSi from './pages/bac-si/LichCuaToi'
 import DatLich from './pages/benh-nhan/DatLich'
 import TrangChu from './pages/benh-nhan/TrangChu'
 import LichCuaToi from './pages/benh-nhan/LichCuaToi'
@@ -42,6 +44,7 @@ export default function App() {
       <Route element={<YeuCauVaiTro role="doctor" />}>
         <Route element={<BoCucNhanVien />}>
           <Route path="/bac-si" element={<KhamBenh />} />
+          <Route path="/bac-si/lich-cua-toi" element={<LichCuaToiBacSi />} />
           <Route path="/bac-si/da-kham" element={<DaKham />} />
         </Route>
       </Route>
@@ -68,6 +71,7 @@ export default function App() {
           <Route path="/quan-tri" element={<ThongKe />} />
           <Route path="/quan-tri/tai-khoan" element={<TaiKhoan />} />
           <Route path="/quan-tri/danh-muc" element={<DanhMuc />} />
+          <Route path="/quan-tri/lich-lam-viec" element={<LichLamViec />} />
         </Route>
       </Route>
 

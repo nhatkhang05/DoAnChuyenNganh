@@ -61,6 +61,11 @@ const dinhDangGioVN = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 })
 
+// Giờ hiện tại theo giờ Việt Nam: HH:mm
+export function gioHienTaiApi(): string {
+  return dinhDangGioVN.format(new Date())
+}
+
 // Giờ ghi nhận (ISO UTC như 2026-11-30T10:08:16.656Z hoặc TIME HH:mm:ss) -> HH:mm theo giờ Việt Nam
 export function gioGhiNhanSangHHmm(thoiGian: string | null | undefined): string {
   if (!thoiGian) return ''
@@ -68,6 +73,14 @@ export function gioGhiNhanSangHHmm(thoiGian: string | null | undefined): string 
   const d = new Date(thoiGian)
   if (Number.isNaN(d.getTime())) return ''
   return dinhDangGioVN.format(d)
+}
+
+// Ngày giờ ghi nhận (ISO UTC) -> "HH:mm · dd/MM/yyyy" theo giờ Việt Nam
+export function ngayGioGhiNhanSangGiaoDien(thoiGian: string | null | undefined): string {
+  if (!thoiGian) return ''
+  const d = new Date(thoiGian)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${dinhDangGioVN.format(d)} · ${ngayApiSangGiaoDien(dinhDangNgayVN.format(d))}`
 }
 
 const bangVaiTroTuApi: Record<string, Role> = {

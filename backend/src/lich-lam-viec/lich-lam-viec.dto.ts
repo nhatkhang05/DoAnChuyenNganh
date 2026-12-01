@@ -1,4 +1,3 @@
-// DTO cho quản trị xếp ca làm việc (POST /admin/schedules, copy-week, off)
 import { IsInt, IsNotEmpty, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 
 export class TaoCaLamViecDto {

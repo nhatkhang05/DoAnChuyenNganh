@@ -278,3 +278,68 @@ export async function layThongKeApi(range: KhoangThongKe): Promise<ThongKeQuanTr
     })),
   }
 }
+
+// ---- Lịch làm việc (xếp ca) ----
+
+export type TrangThaiCaLamViec = 'LAM' | 'NGHI'
+
+export interface CaLamViecQuanTri {
+  id: number
+  doctorId: number
+  doctorName: string
+  specialty: string
+  date: string // YYYY-MM-DD
+  startTime: string // HH:mm
+  endTime: string // HH:mm
+  slotMinutes: number
+  status: TrangThaiCaLamViec
+  offReason: string | null
+  bookedCount: number
+}
+
+export interface DuLieuTaoCaLamViec {
+  doctorId: number
+  date: string // YYYY-MM-DD
+  startTime: string // HH:mm
+  endTime: string // HH:mm
+  slotMinutes: number
+}
+
+export interface DuLieuSaoChepTuan {
+  fromMonday: string // YYYY-MM-DD
+  toMonday: string // YYYY-MM-DD
+}
+
+export interface KetQuaBaoNghiCa {
+  cancelledCount: number
+  patientsWithoutAccount: { fullName: string; phone: string }[]
+}
+
+export async function layLichLamViecApi(thamSo?: {
+  from?: string
+  to?: string
+  doctorId?: number
+}): Promise<CaLamViecQuanTri[]> {
+  const qs = new URLSearchParams()
+  if (thamSo?.from) qs.set('from', thamSo.from)
+  if (thamSo?.to) qs.set('to', thamSo.to)
+  if (thamSo?.doctorId !== undefined) qs.set('doctorId', String(thamSo.doctorId))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return goiApi<CaLamViecQuanTri[]>('GET', `/admin/schedules${suffix}`)
+}
+
+export function taoCaLamViecApi(duLieu: DuLieuTaoCaLamViec): Promise<CaLamViecQuanTri> {
+  return goiApi<CaLamViecQuanTri>('POST', '/admin/schedules', duLieu)
+}
+
+export function saoChepTuanApi(duLieu: DuLieuSaoChepTuan): Promise<{ createdCount: number }> {
+  return goiApi<{ createdCount: number }>('POST', '/admin/schedules/copy-week', duLieu)
+}
+
+export function baoNghiCaApi(id: number, reason: string): Promise<KetQuaBaoNghiCa> {
+  return goiApi<KetQuaBaoNghiCa>('POST', `/admin/schedules/${id}/off`, { reason })
+}
+
+export function xoaCaLamViecApi(id: number): Promise<{ message: string }> {
+  return goiApi<{ message: string }>('DELETE', `/admin/schedules/${id}`)
+}

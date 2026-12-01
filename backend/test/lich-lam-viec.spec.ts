@@ -362,7 +362,12 @@ describe('LichLamViecService – Quản trị xếp ca', () => {
 
     await expect(
       svc.taoCa({ doctorId: 2, date: '2026-11-23', startTime: '08:00', endTime: '11:30', slotMinutes: 30 }),
-    ).rejects.toThrow(BadRequestException);
+    ).rejects.toThrow('Không thể xếp ca làm việc cho thời gian đã qua.');
+
+    // Hôm nay (2026-11-24) lúc 09:15 mà xếp ca kết thúc trước/bằng 09:15 (07:00 - 09:00) -> 400
+    await expect(
+      svc.taoCa({ doctorId: 2, date: '2026-11-24', startTime: '07:00', endTime: '09:00', slotMinutes: 30 }),
+    ).rejects.toThrow('Không thể xếp ca làm việc cho thời gian đã qua.');
 
     // 08:00 - 11:20 (200 phút) không chia hết cho 30 -> 400
     await expect(
@@ -845,5 +850,95 @@ describe('LichLamViecService – Quản trị xếp ca', () => {
     expect(lichBs2.slots[1].patients).toEqual([
       { fullName: 'Bệnh nhân của BS 2', reason: 'Khám riêng BS 2', status: TrangThaiLichHen.DA_DAT },
     ]);
+  });
+
+  it('chặn xóa ca đã bắt đầu hoặc đã qua, chặn báo nghỉ ca đã kết thúc, chặn xếp ca cho thời gian đã qua', async () => {
+    const { svc } = taoMoiTruong({
+      gioGiaLap: '2026-11-24T12:00:00',
+      caBanDau: [
+        // Id 1: ngày quá khứ
+        {
+          id: 1,
+          bacSiId: 1,
+          ngay: '2026-11-23',
+          gioBatDau: '08:00:00',
+          gioKetThuc: '11:30:00',
+          thoiLuongPhut: 30,
+          trangThai: TrangThaiCa.LAM,
+          lyDoNghi: null,
+        },
+        // Id 2: hôm nay, đã kết thúc (07:00-12:00 lúc 12:00)
+        {
+          id: 2,
+          bacSiId: 1,
+          ngay: '2026-11-24',
+          gioBatDau: '07:00:00',
+          gioKetThuc: '12:00:00',
+          thoiLuongPhut: 30,
+          trangThai: TrangThaiCa.LAM,
+          lyDoNghi: null,
+        },
+        // Id 3: hôm nay, đang diễn ra (12:00-17:30 lúc 12:00 -> đã bắt đầu nhưng chưa kết thúc)
+        {
+          id: 3,
+          bacSiId: 1,
+          ngay: '2026-11-24',
+          gioBatDau: '12:00:00',
+          gioKetThuc: '17:30:00',
+          thoiLuongPhut: 30,
+          trangThai: TrangThaiCa.LAM,
+          lyDoNghi: null,
+        },
+        // Id 4: hôm nay, chưa bắt đầu (13:00-17:30 lúc 12:00)
+        {
+          id: 4,
+          bacSiId: 2,
+          ngay: '2026-11-24',
+          gioBatDau: '13:00:00',
+          gioKetThuc: '17:30:00',
+          thoiLuongPhut: 30,
+          trangThai: TrangThaiCa.LAM,
+          lyDoNghi: null,
+        },
+      ],
+    });
+
+    // 1. Xóa ca: chặn ngày quá khứ, chặn ca đã kết thúc, chặn ca đúng giờ bắt đầu (12:00 >= 12:00)
+    await expect(svc.xoaCa(1)).rejects.toThrow('Không thể xóa ca làm việc đã bắt đầu hoặc đã qua.');
+    await expect(svc.xoaCa(2)).rejects.toThrow('Không thể xóa ca làm việc đã bắt đầu hoặc đã qua.');
+    await expect(svc.xoaCa(3)).rejects.toThrow('Không thể xóa ca làm việc đã bắt đầu hoặc đã qua.');
+    // Ca chưa bắt đầu vẫn xóa được
+    await expect(svc.xoaCa(4)).resolves.toEqual({ message: 'Xóa ca làm việc thành công.' });
+
+    // 2. Báo nghỉ đột xuất: chặn ngày quá khứ và ca đã kết thúc (12:00 >= 12:00)
+    await expect(svc.baoNghiCa(1, { reason: 'Ốm' })).rejects.toThrow(
+      'Không thể báo nghỉ đột xuất cho ca làm việc đã kết thúc.',
+    );
+    await expect(svc.baoNghiCa(2, { reason: 'Ốm' })).rejects.toThrow(
+      'Không thể báo nghỉ đột xuất cho ca làm việc đã kết thúc.',
+    );
+    // Ca đang diễn ra (12:00-17:30) vẫn báo nghỉ được
+    await expect(svc.baoNghiCa(3, { reason: 'Công tác đột xuất' })).resolves.toEqual({
+      cancelledCount: 0,
+      patientsWithoutAccount: [],
+    });
+
+    // 3. Thêm ca: chặn ngày quá khứ và ca hôm nay có giờ kết thúc <= 12:00
+    await expect(
+      svc.taoCa({ doctorId: 2, date: '2026-11-23', startTime: '08:00', endTime: '11:30', slotMinutes: 30 }),
+    ).rejects.toThrow('Không thể xếp ca làm việc cho thời gian đã qua.');
+    await expect(
+      svc.taoCa({ doctorId: 2, date: '2026-11-24', startTime: '07:00', endTime: '12:00', slotMinutes: 30 }),
+    ).rejects.toThrow('Không thể xếp ca làm việc cho thời gian đã qua.');
+    // Ca hôm nay có giờ kết thúc > 12:00 (13:00-17:30) vẫn xếp được
+    const caMoi = await svc.taoCa({
+      doctorId: 2,
+      date: '2026-11-24',
+      startTime: '13:00',
+      endTime: '17:30',
+      slotMinutes: 30,
+    });
+    expect(caMoi.date).toBe('2026-11-24');
+    expect(caMoi.startTime).toBe('13:00');
   });
 });

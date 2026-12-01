@@ -149,11 +149,12 @@ export class LichLamViecService {
     if (!laNgayHopLe(dto.date)) {
       throw new BadRequestException('Ngày làm việc không hợp lệ (YYYY-MM-DD).');
     }
-    if (dto.date < this.thoiGian.homNay()) {
-      throw new BadRequestException('Không thể xếp ca làm việc cho ngày trong quá khứ.');
+    const homNay = this.thoiGian.homNay();
+    if (dto.date < homNay) {
+      throw new BadRequestException('Không thể xếp ca làm việc cho thời gian đã qua.');
     }
 
-    // 3. Giờ kết thúc > giờ bắt đầu, slotMinutes 15..60 và độ dài ca chia hết cho slotMinutes
+    // 3. Giờ kết thúc > giờ bắt đầu, không nằm ở thời gian đã qua, slotMinutes 15..60 và độ dài ca chia hết
     if (!laGioHopLe(dto.startTime) || !laGioHopLe(dto.endTime)) {
       throw new BadRequestException('Giờ bắt đầu hoặc giờ kết thúc không hợp lệ (HH:MM).');
     }
@@ -161,6 +162,9 @@ export class LichLamViecService {
     const ketThucPhut = gioSangPhut(dto.endTime);
     if (ketThucPhut <= batDauPhut) {
       throw new BadRequestException('Giờ kết thúc phải sau giờ bắt đầu.');
+    }
+    if (dto.date === homNay && ketThucPhut <= gioSangPhut(this.thoiGian.gioHienTai())) {
+      throw new BadRequestException('Không thể xếp ca làm việc cho thời gian đã qua.');
     }
     if (!Number.isInteger(dto.slotMinutes) || dto.slotMinutes < 15 || dto.slotMinutes > 60) {
       throw new BadRequestException('Thời lượng mỗi khung phải từ 15 đến 60 phút.');
@@ -292,6 +296,9 @@ export class LichLamViecService {
   }
 
   async xoaCa(id: number) {
+    const homNay = this.thoiGian.homNay();
+    const gioHienTaiPhut = gioSangPhut(this.thoiGian.gioHienTai());
+
     await this.dataSource.transaction(async (em) => {
       const caBanDau = await em.findOne(LichLamViec, { where: { id } });
       if (!caBanDau) throw new NotFoundException('Không tìm thấy ca làm việc.');
@@ -307,6 +314,10 @@ export class LichLamViecService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!ca) throw new NotFoundException('Không tìm thấy ca làm việc.');
+
+      if (ca.ngay < homNay || (ca.ngay === homNay && gioHienTaiPhut >= gioSangPhut(ca.gioBatDau))) {
+        throw new BadRequestException('Không thể xóa ca làm việc đã bắt đầu hoặc đã qua.');
+      }
 
       const dsLich = await em.find(LichHen, {
         where: {
@@ -345,6 +356,7 @@ export class LichLamViecService {
     if (lyDo.length > 255) throw new BadRequestException('Lý do nghỉ quá dài (tối đa 255 ký tự).');
 
     const homNay = this.thoiGian.homNay();
+    const gioHienTaiPhut = gioSangPhut(this.thoiGian.gioHienTai());
 
     return this.dataSource.transaction(async (em) => {
       const caBanDau = await em.findOne(LichLamViec, { where: { id } });
@@ -361,8 +373,8 @@ export class LichLamViecService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!ca) throw new NotFoundException('Không tìm thấy ca làm việc.');
-      if (ca.ngay < homNay) {
-        throw new BadRequestException('Chỉ có thể báo nghỉ cho ca từ hôm nay trở đi.');
+      if (ca.ngay < homNay || (ca.ngay === homNay && gioHienTaiPhut >= gioSangPhut(ca.gioKetThuc))) {
+        throw new BadRequestException('Không thể báo nghỉ đột xuất cho ca làm việc đã kết thúc.');
       }
       if (ca.trangThai === TrangThaiCa.NGHI) {
         throw new BadRequestException('Ca này đã được báo nghỉ trước đó.');

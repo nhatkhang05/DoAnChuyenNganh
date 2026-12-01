@@ -104,6 +104,35 @@ export interface KetQuaSuaBenhAn {
   recheckDate: string | null // dd/MM/yyyy
 }
 
+export type TrangThaiLichTrongKhung = 'DA_DAT' | 'DA_DEN' | 'DANG_KHAM' | 'DA_KHAM'
+
+export interface BenhNhanTrongKhungBacSi {
+  fullName: string
+  reason: string | null
+  status: TrangThaiLichTrongKhung | string
+}
+
+export interface KhungGioLichBacSi {
+  time: string // HH:mm
+  count: number
+  capacity: number
+  full: boolean
+  patients: BenhNhanTrongKhungBacSi[]
+}
+
+export interface CaNghiLichBacSi {
+  id: number
+  startTime: string // HH:mm
+  endTime: string // HH:mm
+  reason: string | null
+}
+
+export interface LichLamViecBacSi {
+  date: string // YYYY-MM-DD
+  slots: KhungGioLichBacSi[]
+  offShifts: CaNghiLichBacSi[]
+}
+
 // ---- Kiểu dữ liệu thô từ API ----
 
 interface HangChoApi {
@@ -264,4 +293,11 @@ export async function suaBenhAnApi(id: number, duLieu: DuLieuSuaBenhAn): Promise
     ...kq,
     recheckDate: kq.recheckDate ? ngayApiSangGiaoDien(kq.recheckDate) : null,
   }
+}
+
+export function layLichBacSiApi(date?: string): Promise<LichLamViecBacSi> {
+  const qs = new URLSearchParams()
+  if (date) qs.set('date', ngayGiaoDienSangApi(date))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return goiApi<LichLamViecBacSi>('GET', `/doctor/schedule${suffix}`)
 }
