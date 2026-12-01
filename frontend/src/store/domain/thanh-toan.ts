@@ -1,8 +1,9 @@
+// Đặc tả luật nghiệp vụ, backend đã làm giống hệt. Giao diện không import file này.
 // Thu ngân: ghi nhận thanh toán.
-import { paymentMethods, TODAY } from '../../config'
+import { paymentMethods } from '../../config'
 import type { ClinicDB, PaymentMethod } from '../../types'
 import { fail, ok, type Outcome } from '../result'
-import { needRole, prescriptionOf } from '../selectors'
+import { TODAY, needRole, prescriptionOf } from './tra-cuu'
 
 export function thanhToanHoaDon(db: ClinicDB, invoiceId: number, method: PaymentMethod): Outcome {
   const nguoiDung = needRole(db, 'cashier')

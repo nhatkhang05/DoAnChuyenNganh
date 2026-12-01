@@ -1,5 +1,4 @@
 // Ngày trong hệ thống được lưu dạng chữ "dd/MM/yyyy" (vd: 26/10/2026), giờ dạng "HH:mm".
-import { BOOKING_DAYS, TODAY } from '../config'
 import type { RecheckOption } from '../types'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -38,14 +37,6 @@ export function gioHienTai(): string {
   return `${pad(n.getHours())}:${pad(n.getMinutes())}`
 }
 
-// Các ngày cho phép đặt lịch: từ hôm nay trở đi, đủ BOOKING_DAYS ngày
-export function cacNgayDatLich() {
-  return Array.from({ length: BOOKING_DAYS }, (_, i) => {
-    const ngayKham = congNgay(TODAY, i)
-    return { date: ngayKham, dow: nhanThu(ngayKham), day: ngayKham.slice(0, 2) }
-  })
-}
-
 // Danh sách các ngày trong khoảng [tuNgay, denNgay] (định dạng dd/MM/yyyy)
 export function cacNgayTrongKhoang(tuNgay: string, denNgay: string) {
   if (!tuNgay || !denNgay || soSanhNgay(tuNgay, denNgay) > 0) return []
@@ -57,8 +48,6 @@ export function cacNgayTrongKhoang(tuNgay: string, denNgay: string) {
   }
   return ketQua
 }
-
-export const laNgayDatDuoc = (ngayKham: string) => cacNgayDatLich().some((d) => d.date === ngayKham)
 
 // Ngày hẹn tái khám = ngày khám + 1 tuần / 2 tuần / 1 tháng. Không hẹn thì trả về null.
 export function ngayTaiKham(visitDate: string, option: RecheckOption): string | null {

@@ -1,5 +1,7 @@
+// Đặc tả luật nghiệp vụ, backend đã làm giống hệt. Giao diện không import file này.
 // Đăng nhập, đăng ký, mã OTP, quên mật khẩu.
-import { OTP_CONFIG, TODAY, MIN_PASSWORD_LENGTH } from '../../config'
+import { OTP_CONFIG, MIN_PASSWORD_LENGTH } from '../../config'
+import { TODAY } from './tra-cuu'
 import {
   lamSachTen, dinhDangSoDienThoai, laEmailHopLe, laMatKhauHopLe, laSoDienThoaiHopLe, laTenDangNhapHopLe, chuanHoaEmail, chuanHoaTenDangNhap,
 } from '../../lib/kiem-tra'

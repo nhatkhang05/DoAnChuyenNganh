@@ -1,6 +1,6 @@
-// Dữ liệu mẫu để chạy giao diện khi chưa có backend. Khi có backend thì dữ liệu này nằm trong MySQL.
-import { TODAY } from '../config'
-import type { ClinicDB } from '../types'
+// Dữ liệu mẫu chỉ dùng cho kiểm thử luật nghiệp vụ (tests/rules.test.ts).
+import { TODAY } from './selectors'
+import type { ClinicDB } from '../src/types'
 
 export function taoDuLieuMau(): ClinicDB {
   return {
@@ -11,9 +11,7 @@ export function taoDuLieuMau(): ClinicDB {
       { id: 4, name: 'Hoàng Thị Hoa', username: 'duocsi', password: '123456', email: 'duocsi@phongkham.vn', role: 'pharmacist', locked: false, lastLoginAt: '25/10/2026' },
       { id: 5, name: 'Phan Thị Phương', username: 'thungan', password: '123456', email: 'thungan@phongkham.vn', role: 'cashier', locked: false, lastLoginAt: '25/10/2026' },
       { id: 6, name: 'Quản trị viên', username: 'admin', password: '123456', email: 'admin@phongkham.vn', role: 'admin', locked: false, lastLoginAt: '25/10/2026' },
-      // Tài khoản đã khóa, chưa từng đăng nhập, chưa có dữ liệu -> quản trị viên xóa được
       { id: 7, name: 'Trần Văn Dũng', username: 'dung.tran', password: '123456', email: 'dung.tran@phongkham.vn', role: 'receptionist', locked: true, lastLoginAt: null },
-      // Các bác sĩ còn lại (mỗi bác sĩ một tài khoản)
       { id: 8, name: 'Trần Quốc Bảo', username: 'bacsi.nhi', password: '123456', email: 'bacsi.nhi@phongkham.vn', role: 'doctor', locked: false, lastLoginAt: '25/10/2026' },
       { id: 9, name: 'Lê Thu Hà', username: 'bacsi.tmh', password: '123456', email: 'bacsi.tmh@phongkham.vn', role: 'doctor', locked: false, lastLoginAt: '25/10/2026' },
       { id: 10, name: 'Phạm Đức Long', username: 'bacsi.dalieu', password: '123456', email: 'bacsi.dalieu@phongkham.vn', role: 'doctor', locked: false, lastLoginAt: '25/10/2026' },
@@ -26,7 +24,6 @@ export function taoDuLieuMau(): ClinicDB {
       { id: 3, accountId: null, name: 'Lê Hoàng Nam', phone: '0912 345 678', birthYear: 1985, gender: 'male' },
       { id: 4, accountId: null, name: 'Phạm Thu Trang', phone: '0987 654 321', birthYear: 1997, gender: 'female' },
       { id: 5, accountId: null, name: 'Võ Minh Khôi', phone: '0933 222 444', birthYear: 1974, gender: 'male' },
-      // Bé Hân là con của chị Trang nên dùng chung số điện thoại (2 hồ sơ khác nhau, cùng số)
       { id: 6, accountId: null, name: 'Bé Phạm Gia Hân', phone: '0987 654 321', birthYear: 2019, gender: 'female' },
       { id: 7, accountId: null, name: 'Đỗ Quang Huy', phone: '0944 555 666', birthYear: 1997, gender: 'male' },
     ],

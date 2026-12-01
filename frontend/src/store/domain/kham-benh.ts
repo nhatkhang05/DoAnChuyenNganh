@@ -1,8 +1,7 @@
-
-import { TODAY } from '../../config'
+// Đặc tả luật nghiệp vụ, backend đã làm giống hệt. Giao diện không import file này.
 import type { Appointment, ClinicDB, Doctor, Invoice, Prescription, PrescriptionLine, RecheckOption } from '../../types'
 import { fail, nextId, ok, type Outcome } from '../result'
-import { doctorOfAccount, findAppointment, invoiceOf, needRole } from '../selectors'
+import { TODAY, doctorOfAccount, findAppointment, invoiceOf, needRole } from './tra-cuu'
 
 const MAX_TEXT = 2000
 const MAX_QTY = 99

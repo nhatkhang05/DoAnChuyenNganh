@@ -1,15 +1,22 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { layChuyenKhoa } from '../../api/benh-nhan'
+import { layThongBaoLoi } from '../../api/client'
+import {
+  goiYTenDangNhapApi,
+  khoaMoKhoaTaiKhoanApi,
+  layTaiKhoanApi,
+  taoTaiKhoanApi,
+  xoaTaiKhoanApi,
+  type TaiKhoanQuanTri,
+} from '../../api/quan-tri'
 import { HopThongBao, lopONhap, TruongNhap } from '../../components/bieu-mau'
 import BieuTuong from '../../components/BieuTuong'
 import { AnhDaiDien, KhungTrong, NhanTrangThai, Nut, NutLoc, TheNoiDung, TieuDeTrang } from '../../components/thanh-phan-chung'
-import { DEFAULT_PASSWORD, roleLabel, specialties } from '../../config'
+import { DEFAULT_PASSWORD, roleLabel, specialties as fallbackSpecialties } from '../../config'
 import { phanQuyen } from '../../data/phan-quyen'
 import { chuCaiDau } from '../../lib/dinh-dang'
-import { chiLaySo, boDau } from '../../lib/kiem-tra'
-import { goiYTenDangNhap } from '../../store/domain/quan-tri'
-import { accountUsage } from '../../store/selectors'
-import { useClinic } from '../../store/useClinic'
+import { useSession } from '../../phien/useSession'
 import type { Role } from '../../types'
 
 const allRoles = Object.keys(roleLabel) as Role[]
@@ -18,59 +25,160 @@ type StaffRole = 'receptionist' | 'doctor' | 'pharmacist' | 'cashier'
 const staffRoles: StaffRole[] = ['receptionist', 'doctor', 'pharmacist', 'cashier']
 
 export default function TaiKhoan() {
-  const { db, nguoiDung: user, khoaMoKhoa: toggleLock, xoaTaiKhoan: deleteAccount, taoTaiKhoanNhanVien: createStaffAccount } = useClinic()
+  const { user } = useSession()
   const [params] = useSearchParams()
   const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all')
   const [keyword, setKeyword] = useState('')
   const [permRole, setPermRole] = useState<Role>('pharmacist')
+  const [accounts, setAccounts] = useState<TaiKhoanQuanTri[]>([])
+  const [specialtyNames, setSpecialtyNames] = useState<string[]>(fallbackSpecialties)
+  const [dangTai, setDangTai] = useState(true)
   const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
+  const [busyId, setBusyId] = useState<number | null>(null)
 
   // Form tạo tài khoản nhân viên (từ trang Danh mục bấm "Thêm bác sĩ" thì mở sẵn với vai trò bác sĩ)
   const [showForm, setShowForm] = useState(params.get('tao') === 'bacsi')
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
+  const [usernameTuNhap, setUsernameTuNhap] = useState(false)
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<StaffRole>(params.get('tao') === 'bacsi' ? 'doctor' : 'receptionist')
-  const [specialty, setSpecialty] = useState(specialties[0])
+  const [specialty, setSpecialty] = useState(fallbackSpecialties[0])
   const [price, setPrice] = useState('')
   const [formError, setFormError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  const text = boDau(keyword.trim()).toLowerCase()
-  const digits = chiLaySo(keyword)
-  const accounts = db.accounts.filter(
-    (a) =>
-      (roleFilter === 'all' || a.role === roleFilter) &&
-      (!text || boDau(a.name).toLowerCase().includes(text) || a.username.toLowerCase().includes(text) || a.email.toLowerCase().includes(text) || (digits.length > 0 && chiLaySo(a.name).includes(digits))),
-  )
-
-  const run = (error: string | null, success: string) => setMessage(error ? { tone: 'error', text: error } : { tone: 'success', text: success })
-
-  const lockOrUnlock = (id: number) => {
-    const acc = db.accounts.find((a) => a.id === id)
-    if (!acc) return
-    if (!acc.locked && !window.confirm(`Khóa tài khoản "${acc.name}"? Người này sẽ không đăng nhập được cho tới khi mở khóa.`)) return
-    run(toggleLock(id), acc.locked ? `Đã mở khóa tài khoản ${acc.name}.` : `Đã khóa tài khoản ${acc.name}.`)
-  }
-
-  const remove = (id: number) => {
-    const acc = db.accounts.find((a) => a.id === id)
-    if (!acc) return
-    if (!window.confirm(`Xóa hẳn tài khoản "${acc.name}"? Thao tác này không hoàn tác được.`)) return
-    run(deleteAccount(id), `Đã xóa tài khoản ${acc.name}.`)
-  }
-
-  const submit = () => {
-    const err = createStaffAccount({
-      name, username, email, role,
-      specialty: role === 'doctor' ? specialty : undefined,
-      price: role === 'doctor' ? (price.trim() ? Number(price) : NaN) : undefined,
+  const taiDanhSach = useCallback(async (roleLoc: Role | 'all', q: string) => {
+    const ds = await layTaiKhoanApi({
+      role: roleLoc === 'all' ? undefined : roleLoc,
+      q: q.trim() || undefined,
     })
-    if (err) {
-      setFormError(err)
-      return
+    setAccounts(ds)
+  }, [])
+
+  useEffect(() => {
+    let huy = false
+    layChuyenKhoa()
+      .then((ds) => {
+        if (huy || ds.length === 0) return
+        const names = ds.map((c) => c.name)
+        setSpecialtyNames(names)
+        setSpecialty((cur) => (names.includes(cur) ? cur : names[0]))
+      })
+      .catch(() => {
+        // Giữ danh sách chuyên khoa mặc định nếu chưa tải được
+      })
+    return () => {
+      huy = true
     }
-    setMessage({ tone: 'success', text: `Đã tạo tài khoản ${username.trim().toLowerCase()}. Mật khẩu ban đầu là ${DEFAULT_PASSWORD}, hãy nhắc nhân viên đổi mật khẩu.` })
-    setName(''); setUsername(''); setEmail(''); setPrice(''); setFormError(''); setShowForm(false)
+  }, [])
+
+  useEffect(() => {
+    let huy = false
+    const timer = window.setTimeout(
+      () => {
+        setDangTai(true)
+        taiDanhSach(roleFilter, keyword)
+          .catch((err) => {
+            if (!huy) setMessage({ tone: 'error', text: layThongBaoLoi(err) })
+          })
+          .finally(() => {
+            if (!huy) setDangTai(false)
+          })
+      },
+      keyword.trim() ? 250 : 0,
+    )
+    return () => {
+      huy = true
+      window.clearTimeout(timer)
+    }
+  }, [roleFilter, keyword, taiDanhSach])
+
+  useEffect(() => {
+    if (!showForm || role !== 'doctor' || usernameTuNhap) return
+    const tenSach = name.trim()
+    if (!tenSach) return
+    let huy = false
+    const timer = window.setTimeout(() => {
+      goiYTenDangNhapApi(tenSach)
+        .then((goiY) => {
+          if (!huy) setUsername(goiY)
+        })
+        .catch(() => {
+          // Bỏ qua nếu không gọi được gợi ý
+        })
+    }, 250)
+    return () => {
+      huy = true
+      window.clearTimeout(timer)
+    }
+  }, [showForm, role, name, usernameTuNhap])
+
+  const lockOrUnlock = async (acc: TaiKhoanQuanTri) => {
+    if (busyId !== null) return
+    if (!acc.locked && !window.confirm(`Khóa tài khoản "${acc.fullName}"? Người này sẽ không đăng nhập được cho tới khi mở khóa.`)) return
+    setBusyId(acc.id)
+    setMessage(null)
+    try {
+      const kq = await khoaMoKhoaTaiKhoanApi(acc.id)
+      await taiDanhSach(roleFilter, keyword)
+      setMessage({
+        tone: 'success',
+        text: kq.locked ? `Đã khóa tài khoản ${acc.fullName}.` : `Đã mở khóa tài khoản ${acc.fullName}.`,
+      })
+    } catch (err) {
+      setMessage({ tone: 'error', text: layThongBaoLoi(err) })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const remove = async (acc: TaiKhoanQuanTri) => {
+    if (busyId !== null) return
+    if (!window.confirm(`Xóa hẳn tài khoản "${acc.fullName}"? Thao tác này không hoàn tác được.`)) return
+    setBusyId(acc.id)
+    setMessage(null)
+    try {
+      await xoaTaiKhoanApi(acc.id)
+      await taiDanhSach(roleFilter, keyword)
+      setMessage({ tone: 'success', text: `Đã xóa tài khoản ${acc.fullName}.` })
+    } catch (err) {
+      setMessage({ tone: 'error', text: layThongBaoLoi(err) })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const submit = async () => {
+    if (submitting) return
+    setSubmitting(true)
+    setFormError('')
+    try {
+      const taoMoi = await taoTaiKhoanApi({
+        fullName: name,
+        username,
+        email,
+        role,
+        specialty: role === 'doctor' ? specialty : undefined,
+        price: role === 'doctor' && price.trim() ? Number(price) : undefined,
+      })
+      await taiDanhSach(roleFilter, keyword)
+      setMessage({
+        tone: 'success',
+        text: `Đã tạo tài khoản ${taoMoi.username}. Mật khẩu ban đầu là ${DEFAULT_PASSWORD}, hãy nhắc nhân viên đổi mật khẩu.`,
+      })
+      setName('')
+      setUsername('')
+      setUsernameTuNhap(false)
+      setEmail('')
+      setPrice('')
+      setFormError('')
+      setShowForm(false)
+    } catch (err) {
+      setFormError(layThongBaoLoi(err))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -88,13 +196,24 @@ export default function TaiKhoan() {
               <input
                 value={name}
                 onChange={(e) => {
-                  setName(e.target.value)
-                  if (role === 'doctor' && !username) setUsername(goiYTenDangNhap(db, e.target.value))
+                  const val = e.target.value
+                  setName(val)
+                  if (!val.trim() && role === 'doctor' && !usernameTuNhap) setUsername('')
                 }}
                 className={lopONhap}
               />
             </TruongNhap>
-            <TruongNhap label="Tên đăng nhập" hint="Chữ thường không dấu, 4-30 ký tự"><input value={username} onChange={(e) => setUsername(e.target.value)} className={lopONhap} /></TruongNhap>
+            <TruongNhap label="Tên đăng nhập" hint="Chữ thường không dấu, 4-30 ký tự">
+              <input
+                value={username}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setUsername(val)
+                  setUsernameTuNhap(val.trim().length > 0)
+                }}
+                className={lopONhap}
+              />
+            </TruongNhap>
             <TruongNhap label="Gmail"><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={lopONhap} /></TruongNhap>
             <TruongNhap label="Vai trò">
               <select value={role} onChange={(e) => setRole(e.target.value as StaffRole)} className={lopONhap}>
@@ -106,7 +225,7 @@ export default function TaiKhoan() {
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <TruongNhap label="Chuyên khoa">
                 <select value={specialty} onChange={(e) => setSpecialty(e.target.value)} className={lopONhap}>
-                  {specialties.map((s) => <option key={s} value={s}>{s}</option>)}
+                  {specialtyNames.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </TruongNhap>
               <TruongNhap label="Tiền khám (đ)"><input value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="50000" className={lopONhap} /></TruongNhap>
@@ -114,7 +233,7 @@ export default function TaiKhoan() {
           )}
           <HopThongBao tone="error">{formError}</HopThongBao>
           <div className="flex flex-wrap items-center gap-3">
-            <Nut onClick={submit}>Tạo tài khoản</Nut>
+            <Nut disabled={submitting} onClick={submit}>{submitting ? 'Đang tạo...' : 'Tạo tài khoản'}</Nut>
             <span className="text-[13px] text-muted">Mật khẩu ban đầu: {DEFAULT_PASSWORD}</span>
           </div>
         </TheNoiDung>
@@ -142,22 +261,27 @@ export default function TaiKhoan() {
               </thead>
               <tbody>
                 {accounts.map((a) => {
-                  const usage = accountUsage(db, a)
                   const isMe = a.id === user?.id
+                  const showActions = a.role !== 'admin' || isMe
                   return (
                     <tr key={a.id} className="border-b border-[#edf3f2]">
-                      <td className="px-3 py-3"><div className="flex items-center gap-2.5"><AnhDaiDien letter={chuCaiDau(a.name)} size={36} /><div><b>{a.name}</b><div className="text-[12px] text-muted">{a.email}</div></div></div></td>
+                      <td className="px-3 py-3"><div className="flex items-center gap-2.5"><AnhDaiDien letter={chuCaiDau(a.fullName)} size={36} /><div><b>{a.fullName}</b><div className="text-[12px] text-muted">{a.email}</div></div></div></td>
                       <td className="whitespace-nowrap px-3 py-3">{a.username}</td>
                       <td className="whitespace-nowrap px-3 py-3">{roleLabel[a.role]}</td>
                       <td className="whitespace-nowrap px-3 py-3"><NhanTrangThai tone={a.locked ? 'gray' : 'ok'}>{a.locked ? 'Đã khóa' : 'Đang hoạt động'}</NhanTrangThai></td>
                       <td className="px-3 py-3">
-                        {a.role !== 'admin' && !isMe && (
+                        {showActions && (
                           <div className="flex flex-wrap items-center justify-end gap-2">
-                            <Nut size="sm" variant={a.locked ? 'light' : 'danger'} onClick={() => lockOrUnlock(a.id)}>{a.locked ? 'Mở khóa' : 'Khóa'}</Nut>
-                            {usage.deletable ? (
-                              <Nut size="sm" variant="danger" title={usage.reason} onClick={() => remove(a.id)}>Xóa</Nut>
-                            ) : (
-                              <span className="max-w-[170px] text-[12px] leading-snug text-muted" title={usage.reason}>Chỉ khóa được: {usage.reason.replace(/, chỉ có thể khóa\.$/, '')}</span>
+                            <Nut size="sm" disabled={busyId === a.id} variant={a.locked ? 'light' : 'danger'} onClick={() => lockOrUnlock(a)}>
+                              {a.locked ? 'Mở khóa' : 'Khóa'}
+                            </Nut>
+                            <Nut size="sm" variant="danger" disabled={busyId === a.id || !a.canDelete} title={a.deleteReason} onClick={() => remove(a)}>
+                              Xóa
+                            </Nut>
+                            {!a.canDelete && (
+                              <span className="max-w-[190px] text-[12px] leading-snug text-muted" title={a.deleteReason}>
+                                {a.deleteReason}
+                              </span>
                             )}
                           </div>
                         )}
@@ -167,7 +291,8 @@ export default function TaiKhoan() {
                 })}
               </tbody>
             </table>
-            {accounts.length === 0 && <KhungTrong>Không tìm thấy tài khoản phù hợp.</KhungTrong>}
+            {dangTai && accounts.length === 0 && <KhungTrong>Đang tải danh sách tài khoản...</KhungTrong>}
+            {!dangTai && accounts.length === 0 && <KhungTrong>Không tìm thấy tài khoản phù hợp.</KhungTrong>}
           </div>
         </TheNoiDung>
 

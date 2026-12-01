@@ -1,9 +1,10 @@
+// Đặc tả luật nghiệp vụ, backend đã làm giống hệt. Giao diện không import file này.
 // Bệnh nhân đặt lịch, đổi lịch, hủy lịch.
-import { SLOT_CAPACITY, slotTimes, TODAY } from '../../config'
-import { soSanhNgay, laNgayDatDuoc } from '../../lib/ngay-thang'
+import { SLOT_CAPACITY } from '../../config'
+import { soSanhNgay } from '../../lib/ngay-thang'
 import type { Appointment, ClinicDB } from '../../types'
 import { fail, nextId, ok, type Outcome } from '../result'
-import { doctorViews, findAppointment, isSlotFull, needRole, patientBusyAt, patientOfAccount } from '../selectors'
+import { TODAY, doctorViews, findAppointment, isSlotFull, laNgayDatDuoc, needRole, patientBusyAt, patientOfAccount, slotTimes } from './tra-cuu'
 
 export interface DatLichInput {
   doctorId: number

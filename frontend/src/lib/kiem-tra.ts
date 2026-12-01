@@ -1,5 +1,6 @@
 // Các hàm kiểm tra dữ liệu nhập vào. Mỗi hàm chỉ làm 1 việc nhỏ để dễ đọc.
-import { MIN_PASSWORD_LENGTH, TODAY } from '../config'
+import { homNayGiaoDien } from '../api/chuyen-doi'
+import { MIN_PASSWORD_LENGTH } from '../config'
 
 export const chiLaySo = (s: string) => s.replace(/\D/g, '')
 
@@ -30,7 +31,7 @@ export const laTenDangNhapHopLe = (s: string) => /^[a-z0-9._]{4,30}$/.test(s)
 export const laMatKhauHopLe = (s: string) => s.length >= MIN_PASSWORD_LENGTH && s.length <= 50
 
 export function laNamSinhHopLe(y: number): boolean {
-  const thisYear = Number(TODAY.split('/')[2])
+  const thisYear = Number(homNayGiaoDien().split('/')[2])
   return Number.isInteger(y) && y >= 1900 && y <= thisYear
 }
 

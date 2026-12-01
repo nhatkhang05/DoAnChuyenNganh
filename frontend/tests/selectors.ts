@@ -1,28 +1,21 @@
-// Các hàm tra cứu dữ liệu (chỉ đọc, không sửa gì). Dùng chung cho cả luật nghiệp vụ lẫn giao diện.
-import { SLOT_CAPACITY } from '../config'
-import { soSanhNgay, ngayTaiKham } from '../lib/ngay-thang'
-import { recheckLabel } from '../config'
+// Các hàm tra cứu và hằng TODAY dùng riêng cho bộ test rules.test.ts.
+import { recheckLabel } from '../src/config'
+import { ngayTaiKham, soSanhNgay } from '../src/lib/ngay-thang'
 import type {
-  Account, Appointment, ClinicDB, Doctor, DoctorView, Invoice, Patient, PaymentMethod, Prescription, PrescriptionStatus, Role,
-} from '../types'
+  Account,
+  ClinicDB,
+  DoctorView,
+  Invoice,
+  PaymentMethod,
+  Prescription,
+  PrescriptionStatus,
+} from '../src/types'
 
-export const sessionUser = (db: ClinicDB): Account | null =>
-  db.accounts.find((a) => a.id === db.sessionUserId && !a.locked) ?? null
-
-export function needRole(db: ClinicDB, ...roles: Role[]): Account | string {
-  const user = sessionUser(db)
-  if (!user) return 'Bạn cần đăng nhập để thực hiện thao tác này.'
-  if (!roles.includes(user.role)) return 'Tài khoản của bạn không có quyền thực hiện thao tác này.'
-  return user
-}
-
+export const TODAY = '26/10/2026'
 
 export const findAccount = (db: ClinicDB, id: number) => db.accounts.find((a) => a.id === id)
-export const findPatient = (db: ClinicDB, id: number) => db.patients.find((p) => p.id === id)
-export const findAppointment = (db: ClinicDB, id: number) => db.appointments.find((a) => a.id === id)
 export const patientOfAccount = (db: ClinicDB, accountId: number) => db.patients.find((p) => p.accountId === accountId)
 export const doctorOfAccount = (db: ClinicDB, accountId: number) => db.doctors.find((d) => d.accountId === accountId)
-
 
 export function doctorViews(db: ClinicDB): DoctorView[] {
   return db.doctors.map((d) => {
@@ -31,34 +24,14 @@ export function doctorViews(db: ClinicDB): DoctorView[] {
   })
 }
 
-export const bookableDoctors = (db: ClinicDB) => doctorViews(db).filter((d) => d.bookable)
-
-
-const isActive = (a: Appointment) => a.status !== 'cancelled'
-
-export const slotLoad = (db: ClinicDB, doctorId: number, date: string, time: string, ignoreId?: number) =>
-  db.appointments.filter((a) => isActive(a) && a.id !== ignoreId && a.doctorId === doctorId && a.date === date && a.time === time).length
-
-export const isSlotFull = (db: ClinicDB, doctorId: number, date: string, time: string, ignoreId?: number) =>
-  slotLoad(db, doctorId, date, time, ignoreId) >= SLOT_CAPACITY
-
-
-export const patientBusyAt = (db: ClinicDB, patientId: number, date: string, time: string, ignoreId?: number) =>
-  db.appointments.some((a) => isActive(a) && a.id !== ignoreId && a.patientId === patientId && a.date === date && a.time === time)
-
-
 export const nextQueueNo = (db: ClinicDB, date: string) =>
   db.appointments.filter((a) => a.date === date).reduce((m, a) => Math.max(m, a.queueNo ?? 0), 0) + 1
-
-
-export const byDateTime = (a: Appointment, b: Appointment) => soSanhNgay(a.date, b.date) || a.time.localeCompare(b.time)
 
 export const prescriptionOf = (db: ClinicDB, appointmentId: number): Prescription | undefined =>
   db.prescriptions.find((p) => p.appointmentId === appointmentId)
 
 export const invoiceOf = (db: ClinicDB, appointmentId: number): Invoice | undefined =>
   db.invoices.find((i) => i.appointmentId === appointmentId)
-
 
 export interface VisitRecord {
   key: string
@@ -109,10 +82,12 @@ export function visitHistory(db: ClinicDB, patientId: number): VisitRecord[] {
         doctorName: doc?.name ?? 'Bác sĩ',
         specialty: doc?.specialty ?? '',
         diagnosis: a.diagnosis ?? '',
-        medicines: rx ? rx.lines.map((l) => {
-          const m = db.medicines.find((x) => x.id === l.medicineId)
-          return m ? `${m.name} x ${l.qty} ${m.unit}` : ''
-        }) : [],
+        medicines: rx
+          ? rx.lines.map((l) => {
+              const m = db.medicines.find((x) => x.id === l.medicineId)
+              return m ? `${m.name} x ${l.qty} ${m.unit}` : ''
+            })
+          : [],
         recheckText: rd ? `Sau ${recheckLabel(a.recheck)}, ngày ${rd}` : 'Không hẹn',
         visitFee: inv?.visitFee ?? doc?.price ?? 0,
         drugFee: inv ? inv.drugFee : 0,
@@ -124,7 +99,6 @@ export function visitHistory(db: ClinicDB, patientId: number): VisitRecord[] {
 
   return [...fromSystem, ...fromPast].sort((a, b) => soSanhNgay(b.date, a.date))
 }
-
 
 export function accountUsage(db: ClinicDB, acc: Account): { deletable: boolean; reason: string } {
   if (acc.role === 'admin') return { deletable: false, reason: 'Không xóa tài khoản quản trị viên.' }
@@ -151,15 +125,9 @@ export function accountUsage(db: ClinicDB, acc: Account): { deletable: boolean; 
     if (n > 0) return { deletable: false, reason: `Đã thu ${n} hóa đơn, chỉ có thể khóa.` }
   }
 
-
   if (acc.role === 'receptionist' && acc.lastLoginAt) {
     return { deletable: false, reason: 'Đã từng đăng nhập làm việc, chỉ có thể khóa.' }
   }
 
   return { deletable: true, reason: 'Chưa có dữ liệu nào, có thể xóa.' }
 }
-
-export const patientsOfDoctorToday = (db: ClinicDB, doctor: Doctor, date: string) =>
-  db.appointments.filter((a) => a.doctorId === doctor.id && a.date === date)
-
-export type { Patient }

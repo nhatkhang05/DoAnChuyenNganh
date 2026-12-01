@@ -37,8 +37,14 @@
   - [ ] Xóa file cũ `docs/prompts/08a-noi-front-dang-nhap.md` và `08b-noi-front-nhan-vien.md`.
   - [ ] Bỏ theo dõi `frontend/.env` trong Git: chạy `git rm --cached frontend/.env` (giữ nguyên file trên máy), rồi Commit.
 - [ ] Dọn sau (tùy chọn): hàm `laNgayHopLe` còn bản riêng ở `bac-si`, `le-tan`, `lich-lam-viec`.
+- [ ] Bước 4f (backend) `@docs/prompts/04f-gioi-han-dat-lich-moi-benh-nhan.md`: chặn một bệnh nhân đặt tràn (tối đa 1 lịch/bác sĩ/ngày, 2 lịch/ngày, 5 lịch sắp tới). Phát hiện 01/12 khi thử 8b.
+- [ ] Bước 5c (backend) `@docs/prompts/05c-le-tan-hoan-tac-den-va-huy-luot.md`: lễ tân hoàn tác "đã đến" nhầm và hủy lượt khám. Hai nút tương ứng trên trang lễ tân làm ở bước 09.
 - [ ] Bước 9a `@docs/prompts/09a-giao-dien-ho-so-bac-si.md` (yêu cầu của thầy: chỉ chuột vào bác sĩ thì hiện hồ sơ; làm được ngay sau 8b).
+- [ ] Bước 9b `@docs/prompts/09b-giao-dien-quan-tri-ho-so-bac-si.md` (quản trị nhập và sửa hồ sơ bác sĩ; làm sau 8d và 9a).
 - [ ] Bước 09 (giao diện lịch làm việc): khung `full: true` thì tô đen; bác sĩ `hasShift: false` thì không cho chọn; ngày có `bookingOpen: false` thì ghi "Chưa mở đặt, mở vào Chủ nhật".
+- [ ] Bước 6c (backend + trang bác sĩ) `@docs/prompts/06c-bac-si-goi-vao-kham-theo-thu-tu.md`: bác sĩ chỉ gọi được người đầu hàng chờ, "Đang khám" lưu thật (`DANG_KHAM`), có "bỏ qua" khi bệnh nhân vắng mặt. Phát hiện 01/12. Làm sau 8c, trước 8d.
+- [ ] (Tùy chọn, 09) Trang "Hồ sơ bệnh nhân" của lễ tân đang chỉ hiện lịch hôm nay; cần endpoint lấy lịch sử khám của một bệnh nhân nếu thầy yêu cầu.
+- [ ] Ngày `26/10/2026` ở góc trang bác sĩ là `TODAY` giả: 8d sẽ dọn.
 - [ ] Đặt lịch xong tạo thông báo `DAT_LICH` cho bệnh nhân (tùy chọn).
 - [ ] Giới hạn số lần đăng nhập sai liên tục (tùy chọn).
 - [ ] Khi gửi email thật: bỏ dòng in mã OTP ra console.

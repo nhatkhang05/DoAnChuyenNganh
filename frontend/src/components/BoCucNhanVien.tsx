@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { homNayGiaoDien } from '../api/chuyen-doi'
 import { useSession } from '../phien/useSession'
-import { roleLabel, TODAY } from '../config'
+import { roleLabel } from '../config'
 import { chuCaiDau } from '../lib/dinh-dang'
 import BieuTuong, { type TenBieuTuong } from './BieuTuong'
 import type { Role } from '../types'
@@ -91,7 +92,7 @@ export default function BoCucNhanVien() {
       <div className="flex min-w-0 flex-[999_1_560px] flex-col">
         <header className="flex items-center justify-end gap-3.5 px-8 py-[18px]">
           <div className="rounded-xl bg-white px-3.5 py-2.5 text-sm font-medium shadow-[0_1px_2px_rgba(16,60,56,.05)]">
-            {TODAY}
+            {homNayGiaoDien()}
           </div>
           <div className="relative flex size-[46px] items-center justify-center rounded-[14px] bg-white text-[#33504e] shadow-[0_1px_2px_rgba(16,60,56,.05)]">
             <BieuTuong name="bell" size={22} />

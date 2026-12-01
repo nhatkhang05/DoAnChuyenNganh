@@ -2,8 +2,8 @@
 // Chạy: npm run test:rules
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { OTP_CONFIG, TODAY } from '../src/config'
-import { taoDuLieuMau } from '../src/data/du-lieu-mau'
+import { OTP_CONFIG } from '../src/config'
+import { taoDuLieuMau } from './du-lieu-mau'
 import { congNgay } from '../src/lib/ngay-thang'
 import * as quanTri from '../src/store/domain/quan-tri'
 import * as dangNhapDomain from '../src/store/domain/dang-nhap'
@@ -13,7 +13,7 @@ import * as khamBenhDomain from '../src/store/domain/kham-benh'
 import * as duocSiDomain from '../src/store/domain/duoc-si'
 import * as leTanDomain from '../src/store/domain/le-tan'
 import type { Outcome } from '../src/store/result'
-import { accountUsage, doctorViews, findAccount, invoiceOf, nextQueueNo, prescriptionOf, visitHistory } from '../src/store/selectors'
+import { TODAY, accountUsage, doctorViews, findAccount, invoiceOf, nextQueueNo, prescriptionOf, visitHistory } from './selectors'
 import type { ClinicDB } from '../src/types'
 
 // ---- Hàm hỗ trợ ----

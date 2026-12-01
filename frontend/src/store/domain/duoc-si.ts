@@ -1,8 +1,8 @@
-import { TODAY } from '../../config'
+// Đặc tả luật nghiệp vụ, backend đã làm giống hệt. Giao diện không import file này.
 import { tongTienThuoc } from '../../lib/dinh-dang'
 import type { ClinicDB } from '../../types'
 import { fail, ok, type Outcome } from '../result'
-import { invoiceOf, needRole } from '../selectors'
+import { TODAY, invoiceOf, needRole } from './tra-cuu'
 
 export function tinhTienThuoc(db: ClinicDB, prescriptionId: number): Outcome {
   const nguoiDung = needRole(db, 'pharmacist')

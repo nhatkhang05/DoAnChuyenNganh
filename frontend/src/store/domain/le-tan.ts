@@ -1,9 +1,9 @@
-import { TODAY } from '../../config'
+// Đặc tả luật nghiệp vụ, backend đã làm giống hệt. Giao diện không import file này.
 import { soSanhNgay, gioHienTai } from '../../lib/ngay-thang'
 import { lamSachTen, dinhDangSoDienThoai, laNamSinhHopLe, laSoDienThoaiHopLe, cungSoDienThoai, cungTen } from '../../lib/kiem-tra'
 import type { Appointment, ClinicDB, Gender, Patient } from '../../types'
 import { fail, nextId, ok, type Outcome } from '../result'
-import { doctorViews, findAppointment, findPatient, needRole, nextQueueNo } from '../selectors'
+import { TODAY, doctorViews, findAppointment, findPatient, needRole, nextQueueNo } from './tra-cuu'
 
 export function xacNhanDaDen(db: ClinicDB, appointmentId: number): Outcome<number> {
   const nguoiDung = needRole(db, 'receptionist')

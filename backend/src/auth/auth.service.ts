@@ -94,12 +94,10 @@ export class AuthService {
     if (purpose === 'DANG_KY' && daCoTaiKhoan) {
       throw new ConflictException('Gmail này đã được dùng để đăng ký tài khoản.');
     }
-    // Với QUEN_MAT_KHAU: không lộ email nào đã đăng ký – chỉ lưu OTP khi có tài khoản, nhưng vẫn trả cùng 1 câu
     if (purpose === 'QUEN_MAT_KHAU' && !daCoTaiKhoan) {
       return thongBaoThanhCong;
     }
 
-    // Kiểm tra giới hạn gửi lại
     const loai = purpose === 'DANG_KY' ? LoaiOtp.DANG_KY : LoaiOtp.QUEN_MAT_KHAU;
     const gioCach = new Date(Date.now() - OTP_RESEND_MS);
     const otpGanNhat = await this.repoOtp.findOne({
@@ -111,18 +109,15 @@ export class AuthService {
       throw new HttpException(`Vui lòng đợi ${conLai} giây rồi gửi lại mã.`, HttpStatus.TOO_MANY_REQUESTS);
     }
 
-    // Tạo mã OTP 6 số
     const ma = String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, '0');
     const maHash = await bcrypt.hash(ma, BCRYPT_ROUNDS);
     const hetHan = new Date(Date.now() + OTP_VALID_MS);
 
-    // Hủy OTP cũ cùng email+loại chưa dùng để tránh rác
     await this.repoOtp.update({ email: emailChuan, loai, daDung: false }, { daDung: true });
 
     const otp = this.repoOtp.create({ email: emailChuan, loai, maHash, hetHan, soLanSai: 0, daDung: false });
     await this.repoOtp.save(otp);
 
-    // Giai đoạn đầu: in ra console thay vì gửi email thật
     console.log(`[OTP] ${emailChuan} (${purpose}): ${ma}`);
     return thongBaoThanhCong;
   }

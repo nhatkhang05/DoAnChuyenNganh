@@ -1,12 +1,13 @@
+// Đặc tả luật nghiệp vụ, backend đã làm giống hệt. Giao diện không import file này.
 // Quản trị viên: tài khoản nhân viên, bác sĩ, thuốc.
-import { DEFAULT_PASSWORD, specialties, TODAY } from '../../config'
+import { DEFAULT_PASSWORD, specialties } from '../../config'
 import { soSanhNgay } from '../../lib/ngay-thang'
 import {
   lamSachTen, laEmailHopLe, laGiaHopLe, laTenDangNhapHopLe, chuanHoaEmail, chuanHoaTenDangNhap, boDau, cungTen,
 } from '../../lib/kiem-tra'
 import type { Account, ClinicDB, Doctor, Medicine, Role } from '../../types'
 import { fail, nextId, ok, type Outcome } from '../result'
-import { accountUsage, doctorOfAccount, findAccount, needRole } from '../selectors'
+import { TODAY, accountUsage, doctorOfAccount, findAccount, needRole } from './tra-cuu'
 
 
 const stripTitle = (s: string) => lamSachTen(s.replace(/^BS\.?\s*/i, ''))

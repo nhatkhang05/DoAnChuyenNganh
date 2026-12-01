@@ -1,5 +1,5 @@
 // Các hàm đổi dữ liệu thành chữ để hiển thị.
-import { TODAY } from '../config'
+import { homNayGiaoDien } from '../api/chuyen-doi'
 import type { Gender, Medicine, PrescriptionLine } from '../types'
 
 export const dinhDangTien = (n: number) => n.toLocaleString('vi-VN') + ' đ'
@@ -11,7 +11,7 @@ export const chuCaiDau = (name: string) => (name.trim().split(' ').pop()?.charAt
 export const nhanThang = (ngayKham: string) => 'THG ' + Number(ngayKham.split('/')[1])
 export const nhanNgay = (ngayKham: string) => ngayKham.split('/')[0]
 
-export const tinhTuoi = (birthYear: number) => Number(TODAY.split('/')[2]) - birthYear
+export const tinhTuoi = (birthYear: number) => Number(homNayGiaoDien().split('/')[2]) - birthYear
 export const nhanGioiTinh = (g: Gender | null) => (g === 'male' ? 'Nam' : g === 'female' ? 'Nữ' : '')
 
 // Tổng tiền thuốc của 1 đơn, tính theo giá đã ghi lúc kê đơn

@@ -1,13 +1,9 @@
 import type { PaymentMethod, RecheckOption, Role } from './types'
 
-export const TODAY = '26/10/2026'
-
 export const SLOT_CAPACITY = 3
 
 
 export const BOOKING_DAYS = 7
-
-export const slotTimes = ['08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '13:30', '14:00', '14:30', '15:00', '15:30']
 
 export const specialties = ['Nội tổng quát', 'Nhi', 'Tai mũi họng', 'Da liễu', 'Ngoại']
 
@@ -15,7 +11,6 @@ export const specialties = ['Nội tổng quát', 'Nhi', 'Tai mũi họng', 'Da 
 export const DEFAULT_PASSWORD = '123456'
 export const MIN_PASSWORD_LENGTH = 6
 
-// Mã OTP gửi qua Gmail
 export const OTP_CONFIG = {
   length: 6,
   validMs: 10 * 60 * 1000,
